@@ -1,5 +1,5 @@
 #!name = Bing 新闻列表助手
-#!desc = 本机记录普通新闻的文章 ID，经配套快捷指令在 Bing 打开。
+#!desc = 本机保留最新 50 篇普通新闻，支持手动、午夜及快捷指令结束时清空。
 #!loon_version = 3.5.1(983)
 #!date = 2026-11-29
 
@@ -7,9 +7,12 @@
 pairing = input,"",type=string,tag=本机配对码,desc=粘贴私人安装包中本机配对码.txt的整行文字
 
 [Script]
-response if ${url} ~= /^https:\/\/assets\.msn\.cn\/service\/news\/feed\/pages\/startmhp(?:\?|$)/ && ${request.method} == "GET" && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-1") with tag="记录 Bing 新闻", requires_body=true, timeout=10
-request if ${url} ~= /^http:\/\/example\.com\/loon-bing-news\/v1\/(?:probe|articles)$/ && ${request.method} == "GET" then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-1", {${pairing}}) with tag="读取 Bing 新闻列表", timeout=5
-generic then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-1") with tag="查看 Bing 新闻记录", timeout=5
+response if ${url} ~= /^https:\/\/assets\.msn\.cn\/service\/news\/feed\/pages\/startmhp(?:\?|$)/ && ${request.method} == "GET" && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2") with tag="记录 Bing 新闻", requires_body=true, timeout=10
+request if ${url} ~= /^http:\/\/example\.com\/loon-bing-news\/v1\/(?:probe|articles)$/ && ${request.method} == "GET" then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2", {${pairing}}) with tag="读取 Bing 新闻列表", timeout=5
+request if ${url} ~= /^http:\/\/example\.com\/loon-bing-news\/v1\/clear$/ && ${request.method} == "POST" then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2", {${pairing}}) with tag="结束后清空 Bing 新闻", timeout=5
+generic then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2") with tag="查看 Bing 新闻记录", timeout=5
+generic then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2", "clear-manual") with tag="清空 Bing 新闻记录", timeout=5
+cron "0 0 * * *" then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/bing-news-reader.js?v=20261129-2", "clear-midnight") with tag="Bing 新闻午夜清空", timeout=5
 
 [MITM]
 hostname = assets.msn.cn

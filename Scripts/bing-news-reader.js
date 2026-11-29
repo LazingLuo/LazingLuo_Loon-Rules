@@ -6,8 +6,16 @@
   const BRIDGE = 'http://example.com/loon-bing-news/v1/';
   const APP_ARTICLE = 'sapphire://article?appId=b17b7ca25c5843c794a90bbfda409de3&action=requestNativePage&articleId=';
   const ARTICLE_ID = /^AA[A-Za-z0-9]{5,12}$/;
-  const TTL = 24 * 60 * 60 * 1000;
-  const MAX_ITEMS = 500;
+  const MAX_ITEMS = 50;
+
+  function localDay(time) {
+    const date = new Date(time);
+    return [date.getFullYear(), date.getMonth(), date.getDate()].join('/');
+  }
+
+  function latest(items) {
+    return [...items].sort((left, right) => left[1] - right[1]).slice(-MAX_ITEMS);
+  }
 
   function recent(now) {
     let entries;
@@ -18,15 +26,16 @@
     }
     const items = new Map();
     if (!Array.isArray(entries)) return items;
+    const today = localDay(now);
     for (const entry of entries) {
       if (!Array.isArray(entry)) continue;
       const [id, time] = entry;
       if (typeof id === 'string' && ARTICLE_ID.test(id) &&
-          Number.isFinite(time) && time <= now && now - time < TTL) {
+          Number.isFinite(time) && time <= now && localDay(time) === today) {
         items.set(id, time);
       }
     }
-    return items;
+    return new Map(latest(items));
   }
 
   function capture(response, now) {
@@ -46,11 +55,7 @@
     if (!ids.size) return;
     const items = recent(now);
     for (const id of ids) items.set(id, now);
-    const saved = [...items];
-    if (saved.length > MAX_ITEMS) {
-      saved.sort((left, right) => left[1] - right[1]);
-      saved.splice(0, saved.length - MAX_ITEMS);
-    }
+    const saved = latest(items);
     if (!$persistentStore.write(JSON.stringify(saved), STORAGE_KEY)) {
       console.log('[Bing 新闻] 本地保存失败');
       return;
@@ -74,12 +79,18 @@
       return deny('请使用同一套插件和快捷指令。');
     }
     const headers = Object.entries(request.headers || {});
-    if (request.method !== 'GET' || headers.some(([name]) => /^(origin|referer)$/i.test(name))) {
-      return deny('请通过配套快捷指令读取。');
+    const clearing = request.url === BRIDGE + 'clear';
+    if (request.method !== (clearing ? 'POST' : 'GET') || headers.some(([name]) => /^(origin|referer)$/i.test(name))) {
+      return deny('请通过配套快捷指令操作。');
     }
-    if (request.url === BRIDGE + 'probe') return reply({proof});
+    if (request.url === BRIDGE + 'probe') return reply({proof, clearSupported: 'yes'});
     const supplied = headers.filter(([name]) => /^x-lazing-bing-key$/i.test(name));
     if (supplied.length !== 1 || supplied[0][1] !== key) return deny('插件和快捷指令的配对不一致。');
+    if (clearing) {
+      return $persistentStore.write('[]', STORAGE_KEY)
+        ? reply({ok: 'yes', message: '本轮结束，Bing 新闻记录已清空。'})
+        : deny('本轮已结束，但 Loon 未能清空新闻记录。');
+    }
     const articles = [...recent(now).keys()].map(id => {
       // Uniformly pick one of the 4995 non-integer millisecond durations.
       const pick = Math.floor(Math.random() * 4995);
@@ -94,10 +105,20 @@
   try {
     const now = Date.now();
     if (typeof $request === 'undefined') {
-      console.log('[Bing 新闻] 本机可打开 ' + recent(now).size + ' 篇普通文章');
+      const action = typeof $argument === 'undefined' ? '' : $argument;
+      if (action === 'clear-manual' || action === 'clear-midnight') {
+        // A delayed scheduled run preserves any cards captured after midnight.
+        const entries = action === 'clear-manual' ? [] : [...recent(now)];
+        const saved = $persistentStore.write(JSON.stringify(entries), STORAGE_KEY);
+        console.log('[Bing 新闻] ' + (saved
+          ? (action === 'clear-manual' ? '记录已清空' : '前一天的记录已清空')
+          : '记录清空失败'));
+      } else {
+        console.log('[Bing 新闻] 本机可打开 ' + recent(now).size + ' 篇普通文章');
+      }
     } else if (typeof $response !== 'undefined' && FEED.test($request.url) && $request.method === 'GET') {
       capture($response, now);
-    } else if ($request.url === BRIDGE + 'probe' || $request.url === BRIDGE + 'articles') {
+    } else if ([BRIDGE + 'probe', BRIDGE + 'articles', BRIDGE + 'clear'].includes($request.url)) {
       result = bridge($request, now);
     }
   } catch (_) {
