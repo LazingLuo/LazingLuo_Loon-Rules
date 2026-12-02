@@ -1,4 +1,4 @@
-// JD splash 2026-11-28.1.
+// JD splash 2026-12-02.1.
 (function () {
   'use strict';
   const MAX_BODY=2*1024*1024;
@@ -103,7 +103,12 @@
     }
     const changes=update&&update.notes;
     if(changes&&changes.length)result={body:JSON.stringify(doc)};
-    const saved=update&&saveMaterials(update.materials);
+    const materials=update?update.materials:[];
+    if(obj(doc)&&['0',0].includes(doc.code)&&obj(doc.layOut)&&obj(doc.layOut.TNStart)){
+      const path=materialPath(doc.layOut.TNStart.tnUrl);
+      if(path)materials.push({field:'layOut.TNStart.tnUrl（动态模板）',path});
+    }
+    const saved=saveMaterials(materials);
     const notes=changes&&changes.length?changes:['本次未修改开屏配置'];
     if(saved)notes.push(saved);
     notice(changes&&result.body?'开屏配置已修改':'start 已命中',notes.join('，'));
