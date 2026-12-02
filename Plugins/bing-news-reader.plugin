@@ -1,4 +1,5 @@
 #!name = Bing 新闻列表助手
+#!icon = https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/icons/bing.png
 #!desc = 本机保留最新 50 篇普通新闻，支持手动、午夜及快捷指令结束时清空。
 #!loon_version = 3.5.1(983)
 #!date = 2026-11-29
