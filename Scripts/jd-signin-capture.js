@@ -1785,3 +1785,64 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
 
 if(typeof module!=="undefined")module.exports={PL_KEY,plCapture,plCredentialStatus,JB_CONFIG,jbConfig,jbBody,jbScope,jbData,jbState,jbReward,jbMd5,jbBodySign,jbCapture,JSM_KEY,JSM_PAGE,jsMedicalCapture,jsIndexCapture,jsIndexBodySign,JDI_KEY,JDI_PAGE,JDI_CRAFT,jsCapture,farmDecodeEnvironment,runRetailCapture,runJxCapture,runHomeCapture,jsCouponCapture,jsActivityTaskCapture,runFinanceCapture,farmCapture};
 
+// Save only browse destinations from activity lists opened by the JD App.
+function jdNativeBrowseCapture(request, response, store, now) {
+  const host = /^https:\/\/api\.m\.jd\.com\/(?:api|client\.action)?(?:\?([^#]*))?$/;
+  const hit = host.exec(request.url || '');
+  if (!hit || request.method !== 'POST' || Number(response.status || response.statusCode) !== 200) return;
+  const entries = Object.entries(request.headers || {});
+  if (entries.some(([name]) => /^x-lazing-(?:plant|farm|activity|signin)-run$/i.test(name))) return;
+  const referer = entries.find(([name]) => /^referer$/i.test(name))?.[1] || '';
+  const route = /^https:\/\/pro\.m\.jd\.com\/mall\/active\/(42HV4J3Q87B2xFQMJk81PCc1mEs3|4Gck3RiwkxFEyA9ztVmQ2zwqjNRr)\/index\.html(?:\?|$)/.exec(referer);
+  if (!route) return;
+  const group = route[1].startsWith('42HV') ? 'farm' : 'plant';
+  const params = Object.create(null);
+  for (const query of [hit[1] || '', request.body || '']) {
+    for (const segment of String(query).split('&')) {
+      const sep = segment.indexOf('=');
+      if (sep < 1) continue;
+      const key = segment.slice(0, sep);
+      if (['functionId', 'body'].includes(key)) params[key] = decodeURIComponent(segment.slice(sep + 1).replace(/\+/g, ' '));
+    }
+  }
+  const batch = params.functionId === 'apTaskListBatch';
+  if (params.functionId !== 'apTaskList' && (!batch || group !== 'farm')) return;
+  const input = JSON.parse(params.body || '{}');
+  if (input.linkId !== (group === 'farm' ? 'fWWo3YmB983abNOJPR7veg' : '4HcenxuZM4XiHesOb1HG4g')) return;
+  if (!batch && Number(input.queryType ?? 0) !== 0) return;
+  if (typeof response.body !== 'string' || response.body.length > 4 * 1024 * 1024) return;
+  const result = JSON.parse(response.body);
+  if (String(result.code) !== '0' || result.success === false) return;
+  const rows = batch
+    ? (Array.isArray(result.data?.modules) ? result.data.modules.flatMap(m => Number(m?.code) === 0 && Array.isArray(m.tasks) ? m.tasks : []) : null)
+    : result.data;
+  if (!Array.isArray(rows) || rows.length > 300) return;
+
+  const links = new Map();
+  for (const task of rows) {
+    if (!task || !['BROWSE_CHANNEL', 'BROWSE_PRODUCT'].includes(task.taskType) || task.taskFinished === true) continue;
+    const title = String(task.taskShowTitle || task.taskTitle || '').trim();
+    if (!title || /双签|发帖|上传|评论|分享|助力|邀请|浇水|组件|提醒|关注|加购|下单|游戏|直播|视频|小程序|玩AI/.test(title)) continue;
+    const remaining = Number(task.taskLimitTimes) - Number(task.taskDoTimes);
+    const seconds = Number(task.timeLimitPeriod || 0);
+    if (!Number.isInteger(remaining) || remaining <= 0 || !Number.isInteger(seconds) || seconds < 0 || seconds > 15 ||
+        !Array.isArray(task.taskItemList)) continue;
+    const used = new Set();
+    for (const item of task.taskItemList) {
+      if (used.size >= remaining) break;
+      if (!item || item.taskFinished === true || item.finished === true || item.clickUrl || item.exposalUrl) continue;
+      let url = item.itemId;
+      if (task.taskType === 'BROWSE_PRODUCT' && /^\d{6,20}$/.test(String(url))) url = 'https://item.m.jd.com/product/' + url + '.html';
+      if (typeof url !== 'string' || url.length > 2048 ||
+          !/^https:\/\/(?:pro\.m|m|plus\.m|u\.jr|h5\.m|mitem|item\.m|shop\.m|so\.m|lps)\.jd\.com\/[^\x00-\x20\x7f\\]*$/i.test(url) ||
+          /[?&](?:redirect(?:Url|_url)?|targetUrl|jumpUrl|callback|returnUrl)=/i.test(url) || used.has(url)) continue;
+      used.add(url);
+      if (!links.has(url) || links.get(url).seconds < seconds) links.set(url, {title: title.slice(0, 100), url, seconds});
+    }
+  }
+  store.write(JSON.stringify({at:now, links:[...links.values()]}), 'JD_NATIVE_BROWSE_V1.' + group + (batch ? '.batch' : '.main'));
+}
+
+if (typeof $request !== 'undefined' && typeof $response !== 'undefined' && typeof $persistentStore !== 'undefined') {
+  try { jdNativeBrowseCapture($request, $response, $persistentStore, Date.now()); } catch (_) {}
+}
