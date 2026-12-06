@@ -2,9 +2,10 @@
 #!icon = https://gitlab.com/lodepuly/iconlibrary/-/raw/main/App_icon/120px/RedPaper.png
 #!desc = 感谢作者@RuCu6和@fmz200，感谢kelee的整理
 [Script]
+http-request ^https:\/\/splash-online-decision\.xiaohongshu\.com(?::443)?\/api\/sns\/v2\/system_service\/splash_online_decision\/?(?:\?|$) script-path=https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/xhs-splash-online-decision.js?v=20261206-1,requires-body=false,timeout=5,tag=小红书_开屏在线决策
 http-response ^https:\/\/edith\.xiaohongshu\.com\/api\/sns\/v\d\/system_service\/splash_config requires-body=1,timeout=20,script-path=https://kelee.one/Resource/JavaScript/RedPaper/RedPaper_remove_ads.js,tag=小红书_开屏去广告
 http-response ^https?:\/\/edith\.xiaohongshu\.com\/api\/sns\/v\d\/homefeed\? requires-body=1,script-path=https://kelee.one/Resource/JavaScript/RedPaper/RedPaper_remove_ads.js,tag=小红书_信息流净化
 http-response ^https?:\/\/edith\.xiaohongshu\.com\/api\/sns\/v\d\/system_service\/config\? requires-body=1,script-path=https://kelee.one/Resource/JavaScript/RedPaper/RedPaper_remove_ads.js,tag=小红书_配置净化
 
 [MITM]
-hostname = edith.xiaohongshu.com
+hostname = edith.xiaohongshu.com, splash-online-decision.xiaohongshu.com
