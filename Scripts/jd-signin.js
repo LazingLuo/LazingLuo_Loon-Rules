@@ -1,6 +1,6 @@
 // 京东合并签到 2026-11-08.1; fixed check-in scope, local credentials.
 // Fixed signup scope. Activity/gameplay task execution is deliberately absent.
-const JS_VERSION='2026-11-27.2';
+const JS_VERSION='2026-12-09.1';
 const JS_KEYS={login:'JD_SIGNIN_LOGIN_V1',extra:'JD_SIGNIN_EXTRA_ACCOUNT_V1',bound:'JD_SIGNIN_ACCOUNT_V1',last:'JD_SIGNIN_LAST_V1',history:'JD_SIGNIN_HISTORY_V1',lock:'JD_SIGNIN_LOCK_V1',attempts:'JD_SIGNIN_ATTEMPTS_V1'};
 const JS_TASKS=[['daily','普通签到'],['scratch','每日刮卡'],['blindbox','PLUS盲盒'],['jxzy','京喜签到'],['finance','金融签到＋双签'],['home','家电家居'],['index','京东指数签到'],['medical','看病买药签到'],['gameDaily','互动游戏签到'],['gear','装备馆签到'],['gearAI','AI装备馆签到'],['wallet','赚话费签到'],['used','特价二手签到'],['furnishing','家居馆'],['service','京东服务签到'],['campus','京东校园签到'],['housekeeping','家政签到'],['healthKit','互医签到'],['jingzao','京东京造'],['outlet','大牌奥莱'],['novelty','新奇集市（拆盲盒）'],['phoneHall','手机馆'],['medicalDeviceHall','医疗器械馆'],['babyHall','母婴馆'],['snacksHall','零食广场'],['homeEssentials','家庭常备'],['fashion','服饰美妆'],['trialDaily','试用领取'],['market','京东超市'],['card','礼品卡'],['gifts','京东好礼']];
 // Separate daily sign-in observed in HAR475. No medical browsing automation.
@@ -2893,6 +2893,16 @@ function jsSummary(results,finished){
  if(!finished&&remaining>0)issues.add('还有 '+remaining+' 项未执行');
  return '本轮确认获得：'+beans+' 京豆\n未完成或待确认：'+([...issues].join('、')||'无');
 }
+const JS_LOGIN_LOST='京东登录 Cookie 丢失或已失效，请重新登录京东并打开签到页刷新凭据。';
+function jsLoginLost(response){
+ const lost=/\bcookie\b\s*(?:[：:]\s*)?(?:(?:已|已被|已經|已经)?\s*(?:丢失|失效|过期|无效|缺失|不存在)|(?:(?:is|has)\s+)?(?:missing|lost|invalid|expired)\b)|\b(?:missing|invalid|expired)\s+cookie\b|(?:登录|登陆)(?:状态|凭据|已)?(?:已)?(?:失效|过期)|(?:请先|请重新|需要重新)(?:登录|登陆)|(?:用户)?未(?:登录|登陆)/i;
+ const matches=value=>typeof value==='string'&&value.length<=200&&lost.test(value);
+ let payload;
+ try{payload=JSON.parse(response.body);}catch(_){return matches(response.body);}
+ if(typeof payload==='string')return matches(payload);
+ return [payload,payload?.data,payload?.result,payload?.rs].some(node=>
+  ['msg','message','errMsg','errorMsg','errorMessage','resultMsg','retMessage','subMsg','error','status'].some(field=>matches(node?.[field])));
+}
 function createSignins(host,legacy,crypto){
  const read=host.read,write=host.write;
  let pin,date,login,lockToken,owned=false,heartbeatTimer=null,leaseError=null,activeTask=null;
@@ -2922,7 +2932,12 @@ function createSignins(host,legacy,crypto){
  async function native(task,options,scope){
   taskGuard(scope);jsTarget(task,options);
   const r=await host.request(task,{...options,headers:{...options.headers,'X-Lazing-Signin-Run':'1'},'auto-redirect':false,'auto-cookie':false,insecure:false});
-  taskGuard(scope);return r;
+  taskGuard(scope);
+  if(jsHeader(options.headers,'Cookie')&&jsLoginLost(r)){
+   scope.stopForLogin();
+   throw Error(JS_LOGIN_LOST);
+  }
+  return r;
  }
  function runLegacy(task,scope){
   const entry=JS_LEGACY[task],source=jsLegacyAccount(task,pin,read,refresh());
@@ -2968,6 +2983,10 @@ function createSignins(host,legacy,crypto){
    return await new Promise(resolve=>{
     let settled=false;
     const settle=row=>{if(settled)return;settled=true;resolve(row);};
+    scope.stopForLogin=()=>{
+     scope.active=false;
+     settle({task,status:'login_lost',detail:JS_LOGIN_LOST});
+    };
     timer=host.setTimeout(()=>{
      if(settled)return;scope.active=false;scope.cancel();
      settle({task,status:'stopped',timedOut:true,detail:'本项执行超时，本轮已停止'});
@@ -3021,7 +3040,7 @@ function createSignins(host,legacy,crypto){
     const row=await runTask(task,name);
     guard();results.push(row);host.log(jsLine(row));
     write(JS_KEYS.last,{version:JS_VERSION,date,finished:false,results,pauses});
-    if(row.timedOut){stopped=true;break;}
+    if(row.timedOut||row.status==='login_lost'){stopped=true;break;}
     // The task limit applies only to this task. Between-task waits retain their setting.
     lockToken={...lockToken,task:'',name:'任务间等待',taskDeadline:null,heartbeatAt:host.now(),expires:Math.min(host.now()+LEASE_MS,lockToken.deadline)};write(JS_KEYS.lock,lockToken);
     guard();
@@ -3037,7 +3056,10 @@ function createSignins(host,legacy,crypto){
    if(mayPublish&&!host.rawWrite('',JS_KEYS.lock))host.log('执行锁清理失败，停止续期后2分钟内释放');
    owned=false;
   }
-  const report={version:JS_VERSION,date,finished:!stopped,results,pauses,...(settings.automatic?{startupDelaySeconds}:{}),message:jsSummary(results,!stopped)};
+  const loginLost=results[results.length-1]?.status==='login_lost';
+  const summary=jsSummary(results,!stopped);
+  const message=loginLost?JS_LOGIN_LOST+'\n'+summary:summary;
+  const report={version:JS_VERSION,date,finished:!stopped,results,pauses,...(settings.automatic?{startupDelaySeconds}:{}),message};
   if(mayPublish){write(JS_KEYS.last,report);const h=read(JS_KEYS.history,[]);write(JS_KEYS.history,(Array.isArray(h)?h:[]).concat(report).slice(-20));}return report;
  }
  return {run};
