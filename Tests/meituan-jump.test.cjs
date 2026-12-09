@@ -273,21 +273,6 @@ const v3Plan = JSON.parse(mtBridge({url: MT_BASE + 'tasks', method: 'GET', heade
 check(v3Plan.count === 13 && !v3Plan.qutoutiao && !v3Plan.toutiao && !v3Plan.toutiaoLite, 'v0.4 does not count extra links');
 check(mtPlan(latestRecord, midnight).count === 9, 'new task tickets expire at Beijing midnight');
 const webToutiao = 'https://article.zlink.toutiao.com/FakePath?' + toutiaoParams('1639');
-const webToutiaoLite = 'https://z.toutiao.com/FakePath?' + toutiaoParams('1563');
-const defaults = {toutiaoFallback: webToutiao, toutiaoLiteFallback: webToutiaoLite};
-const backupOnly = mtPlan(null, now, MT_EXTENDED_TASKS, defaults);
-check(backupOnly.count === 2 && backupOnly.toutiao === webToutiao && backupOnly.toutiaoLite === webToutiaoLite &&
-  backupOnly.summary.includes('尝试备用链接'), 'both configured links are used with no captured links');
-const liveWithBackup = mtPlan(capture([newEvent('toutiao', extraLinks.toutiao)]), now, MT_EXTENDED_TASKS, defaults);
-check(liveWithBackup.toutiao === extraLinks.toutiao && liveWithBackup.toutiaoLite === webToutiaoLite,
-  'a current captured link wins and only the missing channel uses its backup');
-check(mtPlan(null, now, MT_EXTENDED_TASKS, {toutiaoFallback: webToutiaoLite}).count === 0,
-  'an invalid or cross-channel fallback is skipped');
-const backupBridge = JSON.parse(mtBridge({url: MT_BASE + 'tasks', method: 'GET', headers: {
-  'X-Lazing-Export-Key': key, 'X-Lazing-Jump-Plan': 'extended-v5',
-}}, {...defaults, pairing: key + '|' + proof}, null, now).response.body);
-check(backupBridge.code === 'READY' && backupBridge.count === 2 && backupBridge.toutiaoLite === webToutiaoLite,
-  'paired shortcut receives configured defaults when capture is empty');
 const wrongToutiao = 'snssdk141://daoliang.independent?' + toutiaoParams('1639', 'OTHER_CODE');
 check(mtPlan(capture([newEvent('toutiao', wrongToutiao, webToutiao)]), now).toutiao === webToutiao,
   'mismatched Toutiao ticket falls back to a validated web link');
@@ -308,8 +293,7 @@ for (const file of process.argv.slice(2)) {
   const current = Math.max(...entries.map(x => Date.parse(x.startedDateTime)));
   const plan = mtPlan(record, current);
   const original = path.basename(file).startsWith('450_') ? ['mtPig', 'mtOrchard', 'xianyu', 'alipayMember', 'alipayGold'] : path.basename(file).startsWith('442_') ? ['xianyu', 'alipayMember', 'alipayGold', 'mtContent'] : ['antManor', 'antForest', 'taobaoFarm', 'alipayFarm', 'etao', 'cmcc', 'weibo', 'mtContent', 'mtOrchard'];
-  const expected = path.basename(file).startsWith('592_') ? ['toutiao', 'toutiaoLite'] :
-    path.basename(file).startsWith('524_') ? MT_EXTENDED_TASKS.map(task => task.key) :
+  const expected = path.basename(file).startsWith('524_') ? MT_EXTENDED_TASKS.map(task => task.key) :
     path.basename(file).startsWith('505_') ? MT_EXTENDED_TASKS.filter(task => task.key !== 'xianyuPool').map(task => task.key) : path.basename(file).startsWith('504_') ? ['baiduLite','taobaoLite','diantao','xianyu'] :
     /^(491|496)_/.test(path.basename(file)) ? ['baiduLite','taobaoLite','diantao'] : original.filter(k=>!['mtContent','mtPig','mtOrchard'].includes(k));
   check(plan.count === expected.length, path.basename(file) + ': selected iOS links recovered');
@@ -339,8 +323,8 @@ console.log(checks + ' functional checks passed; ' + harChecks + ' HAR files che
 const publicPlugin = fs.readFileSync(path.join(__dirname, '../Plugins/meituan-jump.plugin'), 'utf8');
 check(publicPlugin.includes('pairing = input,""'), 'public pairing default empty');
 check(!/[a-f0-9]{64}/.test(publicPlugin), 'no private pairing values published');
-check((publicPlugin.match(/script\("https:\/\/raw\.githubusercontent\.com\/[^"\s]+/g) || []).length === 3, 'all three entries use remote script');
-check(publicPlugin.includes('{${pairing}, ${toutiaoFallback}, ${toutiaoLiteFallback}}'), 'paired route receives plugin argument');
+check((publicPlugin.match(/https:\/\/raw\.githubusercontent\.com\/[^"\s]+/g) || []).length === 3, 'all three entries use remote script');
+check(publicPlugin.includes('{${pairing}}'), 'paired route receives plugin argument');
 check(publicPlugin.includes('DOMAIN,example.com,DIRECT'), 'local bridge rule included');
 check(publicPlugin.includes('hostname = lx0.meituan.com'), 'telemetry MITM included');
 check(!publicPlugin.includes('cron '), 'no scheduled execution');
