@@ -1,6 +1,6 @@
 // Observe task links already sent by the Meituan App. No business API replay.
 'use strict';
-const MT_VERSION = '0.5.5';
+const MT_VERSION = '0.5.7';
 const MT_KEY = 'LAZING_MT_JUMP_TASKS_V1';
 const MT_BASE = 'http://example.com/loon-meituan-jump/v1/';
 const MT_TTL = 24 * 60 * 60 * 1000;
@@ -226,9 +226,9 @@ function mtObserve(body, old, now) {
   result.changed = Array.from(changed);
   return result;
 }
-function mtPlan(record, now, tasks = MT_EXTENDED_TASKS) {
+function mtPlan(record, now, tasks = MT_EXTENDED_TASKS, defaults = {}) {
   const plan = {schema: 'lazing-meituan-jump-plan-v1', count: 0, message: '', summary: ''};
-  const missing = [], ready = [], fallback = [];
+  const missing = [], ready = [], fallback = [], configured = [];
   tasks.forEach(task => {
     plan[task.key] = '';
     const tracked = MT_CLICK_FALLBACK.has(task.key);
@@ -252,11 +252,22 @@ function mtPlan(record, now, tasks = MT_EXTENDED_TASKS) {
       plan.count += 1;
       ready.push(task.name);
       if (tracked && !list) fallback.push(task.name);
-    } else missing.push(task.name);
+    } else {
+      const backup = task.key === 'toutiao' || task.key === 'toutiaoLite' ?
+        String(defaults[task.key + 'Fallback'] || '').trim() : '';
+      if (task.route.test(backup) && mtValidLink(task, backup)) {
+        plan[task.key] = backup;
+        plan.count += 1;
+        ready.push(task.name);
+        configured.push(task.name);
+      } else missing.push(task.name);
+    }
   });
   plan.fallbackSummary = fallback.length ? '跳转记录补齐：' + fallback.join('、') : '';
+  plan.configuredFallbackSummary = configured.length ? '尝试备用链接：' + configured.join('、') : '';
   plan.summary = '本次准备 ' + plan.count + '/' + tasks.length + ' 项：' + ready.join('、') +
     (plan.fallbackSummary ? '。' + plan.fallbackSummary : '') +
+    (plan.configuredFallbackSummary ? '。' + plan.configuredFallbackSummary : '') +
     (missing.length ? '。缺少：' + missing.join('、') : '');
   plan.message = plan.count ? plan.summary : '还没记录到任务链接。请打开美团金币任务列表，停留几秒后再运行。';
   return plan;
@@ -287,7 +298,7 @@ function mtBridge(request, argument, record, now) {
   const tasks = client === 'extended-v5' ? MT_EXTENDED_TASKS :
     client === 'extended-v4' ? MT_EXTENDED_TASKS.filter(t => t !== MT_XIANYU_POOL) :
     client === 'extended-v3' ? MT_TASKS : ['extended-v1','extended-v2'].includes(client) ? MT_TASKS.filter(t => !t.playId || t.channel) : MT_TASKS.slice(0,7);
-  const plan = mtPlan(record, now, tasks);
+  const plan = mtPlan(record, now, tasks, argument && typeof argument === 'object' ? argument : {});
   return reply(Object.assign(plan, {code: plan.count ? 'READY' : 'NO_TASKS'}));
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = {MT_MAP, MT_TASKS, MT_EXTENDED_TASKS, MT_KEY, MT_BASE, MT_TTL,
@@ -296,8 +307,8 @@ if (typeof $done === 'function') {
   const now = Date.now();
   const read = () => mtObject($persistentStore.read(MT_KEY));
   if (typeof $request === 'undefined') {
-    const p = mtPlan(read(), now);
-    const content = p.message + '\n一淘和中国移动停留10秒，趣头条往返两次，每次停留5秒，其余停留5秒。金币以美团明细为准。';
+    const p = mtPlan(read(), now, MT_EXTENDED_TASKS, typeof $argument === 'object' && $argument || {});
+    const content = p.message + '\n一淘和中国移动停留10秒，趣头条往返两次，每次停留8秒；今日头条和头条极速版停留8秒，其余停留5秒。金币以美团明细为准。';
     console.log('[美团任务] ' + content);
     $done({title: '美团任务链接记录', content});
   } else if (String($request.url).startsWith(MT_BASE)) {
