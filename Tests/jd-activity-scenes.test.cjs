@@ -24,7 +24,32 @@ const taskReply=(t=seed,n=0)=>({code:0,success:true,data:{subCode:'0',taskList:[
 const crypto={hash,decodeEnvironment:cap.farmDecodeEnvironment,signOnline:async(app,p,e,input)=>{assert.deepEqual(Object.keys(input),['appid','body','client','clientVersion','functionId']);return signature(app,coupon.JC_ENCODING);}};
 const tests=[],test=(n,f)=>tests.push([n,f]);
 for(const scene of Object.keys(pages))test('capture native scene '+scene,async()=>{const h=host();await cap.jsCapture(h,queryRequest(scene),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);assert.equal(h.read(coupon.JC_KEY).common.scene,scene);assert.equal(h.calls.length,0);});
-test('scene and page mismatch cannot overwrite profile',async()=>{const h=host();await cap.jsCapture(h,queryRequest('jinquan3','jinquan'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);assert(!h.read(coupon.JC_KEY,null));});
+test('capture jinquan3 from the original coupon-center page',async()=>{
+ const h=host(),request=queryRequest('jinquan3','jinquan');
+ const result=await cap.jsCapture(h,request,postReply(taskReply()),parsers,cap.farmDecodeEnvironment);
+ assert(result?.updated.includes(coupon.JC_KEY));
+ const saved=h.read(coupon.JC_KEY);
+ assert.equal(saved.pin,'offline');assert.equal(saved.common.scene,'jinquan3');assert.equal(saved.headers.Referer,request.headers.Referer);
+ assert.equal(h.calls.length,0);
+});
+test('jinquan3 alias still requires the same account',async()=>{
+ const h=host(),request=queryRequest('jinquan3','jinquan');
+ h.write('JD_SIGNIN_ACCOUNT_V1',{pin:'other'});h.write('JD_SIGNIN_LOGIN_V1',{pin:'other',cookie:'pt_pin=other;pt_key=OFFLINE;',capturedAt:1});
+ await cap.jsCapture(h,request,postReply(taskReply()),parsers,cap.farmDecodeEnvironment);
+ assert(!h.read(coupon.JC_KEY,null));
+});
+test('jinquan3 alias still requires an existing shared login for page-only cookies',async()=>{
+ const h=host();delete h.map.JD_SIGNIN_LOGIN_V1;
+ await cap.jsCapture(h,queryRequest('jinquan3','jinquan'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);
+ assert(!h.read(coupon.JC_KEY,null));
+});
+test('jinquan3 capture rejects an unrelated page',async()=>{
+ const h=host(),request=queryRequest('jinquan3','jinquan');
+ request.headers.Referer='https://pro.m.jd.com/mall/active/unrelated/index.html';
+ await cap.jsCapture(h,request,postReply(taskReply()),parsers,cap.farmDecodeEnvironment);
+ assert(!h.read(coupon.JC_KEY,null));
+});
+test('scene and page mismatch cannot overwrite profile',async()=>{const h=host();await cap.jsCapture(h,queryRequest('jinquan','jinquan3'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);assert(!h.read(coupon.JC_KEY,null));});
 test('latest visited scene wins, delayed response cannot roll it back',async()=>{const h=host();h.observedAt=20;await cap.jsCapture(h,queryRequest('jinquan3'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);h.observedAt=10;await cap.jsCapture(h,queryRequest('jinquan'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);assert.equal(h.read(coupon.JC_KEY).common.scene,'jinquan3');});
 test('new scene executes separately and reports egg balance without drawing',async()=>{const h=host();await cap.jsCapture(h,queryRequest('jinquan3'),postReply(taskReply()),parsers,cap.farmDecodeEnvironment);
  h.write(coupon.JC_JOURNAL,{[h.day()+':'+hash('offline').slice(0,24)+':'+hash(seed.encryptAssignmentId).slice(0,24)]:{phase:'starting'}});

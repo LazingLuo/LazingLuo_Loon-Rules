@@ -747,7 +747,8 @@ function jsCouponCapture(host,req,res,decode){
  jcList(JSON.parse(res.body||'{}'));
  const headers={};for(const k of ['Cookie','User-Agent','Referer','Origin','x-rp-client','wg-sdk-token']){const v=jsHeader(req.headers,k);if(v)headers[k]=v;}
  const pair=jsPair(headers.Cookie),sig=String(p.h5st||'').split(';');
- if(!pair||!headers['User-Agent']||!new RegExp('^https://pro\\.m\\.jd\\.com/mall/active/'+JC_SCENES[b.scene]+'/index\\.html(?:\\?|$)').test(headers.Referer||''))return false;
+ const pages=b.scene==='jinquan3'?[JC_SCENES.jinquan3,JC_PAGE]:[JC_SCENES[b.scene]];
+ if(!pair||!headers['User-Agent']||!pages.some(page=>new RegExp('^https://pro\\.m\\.jd\\.com/mall/active/'+page+'/index\\.html(?:\\?|$)').test(headers.Referer||'')))return false;
  const bound=host.read(JS_KEYS.bound,null)||host.read('QL_BRIDGE_ACCOUNT_V1',null),old=host.read(JC_KEY,null);
  if(bound?.pin&&bound.pin!==pair.pin||old?.pin&&old.pin!==pair.pin)throw Error('领券中心账号不一致');
  if(sig.length!==10||sig[2]!=='35fa0'||sig[5]!=='5.3'||sig[9]!==JC_ENCODING||!p['x-api-eid-token'])return false;
