@@ -995,7 +995,8 @@ function jbCampusSignState(response) {
 
 function jbHealthKitState(data, day) {
  if (data?.activityId !== 34703 || data.appKey !== '250141600001' || data.channel !== 'jdhapp' ||
-     data.taskType !== 10024 || data.addPrizeName !== '健康币' || data.extData?.awardType !== 2 ||
+     data.taskType !== 10024 ||
+     (data.addPrizeName !== '健康币' && !(data.status === 1 && data.addPrizeName == null)) || data.extData?.awardType !== 2 ||
      ![1, 4].includes(data.status) || !JD_CAMPAIGN_ID_EXT.test(data.encodeId || '') ||
      !Number.isSafeInteger(data.dateTime) || new Date(data.dateTime + 8 * 3600000).toISOString().slice(0, 10) !== day) {
   throw Error('互医签到状态变化');
