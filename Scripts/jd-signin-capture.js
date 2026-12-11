@@ -174,6 +174,11 @@ function jsTarget(task,o){
  if(task==='index'&&(b.craftId!=='6a8270f9a65ae0dacfa38042'||p.appid!=='jx_h5_babel'))throw Error('京东指数签到活动不符');
  if(task==='medical'&&!jsMedicalScope(p,b))throw Error('看病买药签到参数不符');
 }
+const JDC_PLUS_PAGE=/^https:\/\/pro\.m\.jd\.com\/mall\/active\/2pjYk2h525q3hXAkeGCfd5TgmYBD\/index\.html(?:\?|$)/;
+function jdcPlusQuery(p,b,referer) {
+  return p.functionId==='bff_marketing_interaction'&&p.appid==='plus_business'&&p.scene==='blindBox'&&
+    b.scene==='blindBox'&&b.touchPoint==='secondaryPage'&&b.version==='261111'&&JDC_PLUS_PAGE.test(referer||'');
+}
 function runRetailCapture(context){
 const {$request,$response,$argument,$persistentStore,$notification,$script,$httpClient,console}=context;
 const $done=()=>{};
@@ -289,7 +294,8 @@ function jdcLoginObservedAt() {
     }
     else if (fid === 'bff_marketing_interaction' && params.appid === 'plus_business') {
       const body=JSON.parse(params.body||'{}');
-      if(body.scene==='blindBox' && ['purePlusIndexNew2608','plusIndexHistory'].includes(body.touchPoint)) kind='query';
+      if(jdcPlusQuery(params,body,jdcHeader($request.headers,'Referer'))) kind='secondaryQuery';
+      else if(body.scene==='blindBox' && ['purePlusIndexNew2608','plusIndexHistory'].includes(body.touchPoint)) kind='query';
       else if(body.scene==='commonReceiveBlindBox' && body.touchPoint==='purePlusIndex') kind='interaction';
       else return;
       mode='blindbox';
@@ -311,6 +317,10 @@ function jdcLoginObservedAt() {
     const cookie = jdcHeader($request.headers, 'cookie');
     const pin = jdcCookie(cookie, 'pt_pin');
     if (!pin || !jdcCookie(cookie, 'pt_key')) throw new Error('未获取完整登录凭据');
+    if(kind==='secondaryQuery'){
+      const env=farmDecodeEnvironment(sig[7]);
+      if(![pin,decodeURIComponent(pin)].includes(env.pp?.p1)||!Array.isArray(data.rs.taskInfo?.assignmentList))return;
+    }
     const headers = {};
     ['Cookie', 'User-Agent', 'Referer', 'Origin', 'x-rp-client', 'x-referer-page', 'request-from', 'x-babel-ihub', 'withcredentials', 'headers', 'swimlane', 'mark'].forEach(name => {
       const value = jdcHeader($request.headers, name);
@@ -323,13 +333,15 @@ function jdcLoginObservedAt() {
     const previous = state.modes[mode] || {};
     const isNew = !previous[kind] || !previous[kind].referenceEnvironmentEncoded;
     previous[kind] = {endpoint, params, capturedAt:Date.now(), signatureAppId:expected, signatureParameterEncoding:sig[9], referenceEnvironmentEncoded:sig[7]};
-    previous.headers = headers;
-    previous.capturedAt = Date.now();
+    if(kind==='secondaryQuery'||!previous.secondaryQuery){
+      previous.headers = headers;
+      previous.capturedAt = Date.now();
+    }
     state.modes[mode] = previous;
     jdcSyncLogin(state,cookie,'activity:'+mode,jdcLoginObservedAt());
     jdcWrite(JDC_KEY, state);
-    console.log('[京东签到] 已保存' + jdcLabel(mode) + (kind === 'query' ? '任务查询凭据' : '领取请求模板') + '（未修改原请求）');
-    if (isNew) $notification.post('京东签到测试', jdcLabel(mode) + '凭据已保存', kind === 'query' ? '可以在 Loon 中手动运行对应测试。' : '已保存领取模板；还需进入活动页面获取任务查询凭据。');
+    console.log('[京东签到] 已保存' + jdcLabel(mode) + (kind === 'interaction' ? '领取请求模板' : '任务查询凭据') + '（未修改原请求）');
+    if (isNew) $notification.post('京东签到测试', jdcLabel(mode) + '凭据已保存', kind === 'interaction' ? '已保存领取模板；还需进入活动页面获取任务查询凭据。' : '可以在 Loon 中手动运行对应测试。');
   } catch (e) {
     console.log('[京东签到] ' + e.message);
     $notification.post('京东签到测试', '凭据获取未完成', e.message);
@@ -1716,7 +1728,7 @@ async function jsCapture(host,request,response,parsers,decode){
  // These native webviews omit login cookies in the captured H5 request. Use
  // an existing same-account canonical login; signed environments still bind pin.
  const nativeTask=f==='jxzy_active_task_queryTaskList'&&['69ae8eb86a31c802e19f9f8f','6824629a7c46584759d39b78'].includes(body.craftId);
- const scopedNative=jd&&(nativeTask||['jxzy_active_querySign','jxzy_active_drawSign','jxzy_active_queryActive'].includes(f)&&(body.craftId==='69ae8eb86a31c802e19f9f8f'||body.pageId==='2H8G6a7JecjqHH3t1ZWSoJjPtziP')||f==='sh_c_query_task_list'&&p.appid==='hourly-m'&&Object.prototype.hasOwnProperty.call(JC_SCENES,body.scene));
+ const scopedNative=jd&&(jdcPlusQuery(p,body,jsHeader(request.headers,'Referer'))||nativeTask||['jxzy_active_querySign','jxzy_active_drawSign','jxzy_active_queryActive'].includes(f)&&(body.craftId==='69ae8eb86a31c802e19f9f8f'||body.pageId==='2H8G6a7JecjqHH3t1ZWSoJjPtziP')||f==='sh_c_query_task_list'&&p.appid==='hourly-m'&&Object.prototype.hasOwnProperty.call(JC_SCENES,body.scene));
  if(!pair&&scopedNative){
   const login=jsLogin(host.read).login;if(!login)return null;
   pair=jsPair(login.cookie);if(!pair)return null;
