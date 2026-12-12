@@ -1567,7 +1567,9 @@ function jdBenefitScope(channel,role,p,b){
   if(b.bizCode!==JD_BENEFIT_MARKET_CODE||b.scenario!=='sign'||b.babelChannel!=='ttt9'||b.isJdApp!=='1'||b.isWx!=='0')return false;
   return role==='query'
    ?jdBenefitOnlyKeys(b,[...common,'babelActivityId','source'])&&b.babelActivityId==='01462716'&&b.source==='0'
-   :jdBenefitOnlyKeys(b,[...common,'signToken'])&&jdBenefitOpaque(b.signToken,256);
+   :jdBenefitOpaque(b.signToken,256)&&(jdBenefitOnlyKeys(b,[...common,'signToken'])||
+     jdBenefitOnlyKeys(b,[...common,'signToken','babelActivityId','channelFollowStatus'])&&
+     b.babelActivityId==='01462716'&&b.channelFollowStatus===1);
  }
  if(channel.key==='card'){
   return role==='query'
@@ -1587,7 +1589,7 @@ function jdBenefitState(channel,json,day){
   if(String(json?.code)!=='0'||json.success!==true||floor?.floorType!=='SIGN_FLOOR'||
    info?.today!==day||![0,1].includes(info?.signStatus))jdBenefitStop('超市签到日历状态待确认');
   if(info.signStatus===0&&!jdBenefitOpaque(info.signToken,256))jdBenefitStop('超市签到日历缺少本次签到凭据');
-  return {done:info.signStatus===1,token:info.signToken};
+  return {done:info.signStatus===1,token:info.signToken,channelFollowStatus:info.channelFollowStatus};
  }
  if(channel.key==='card'){
   const info=d?.holderInfo;
@@ -1595,10 +1597,10 @@ function jdBenefitState(channel,json,day){
   if(!/^V\d{1,2}$/.test(info.holdLevel))jdBenefitStop('持卡等级待确认');
   const grade=Number(info.holdLevel.slice(1));
   const matches=info.equityInfo.filter(r=>r?.type===1&&/^天天(?:抢|领)\d{1,4}京豆$/.test(r.name)&&
-   Number.isSafeInteger(r.grade)&&r.grade>=1&&r.grade<=grade&&[0,1].includes(r.status));
+   Number.isSafeInteger(r.grade)&&r.grade>=1&&r.grade<=grade&&[0,1,3].includes(r.status));
   const row=matches[0];
   if(matches.length!==1||!jdBenefitNumericId(row.pid)||!jdBenefitNumericId(row.ruleId))jdBenefitStop('未确认唯一可用的每日京豆权益');
-  return {done:row.status===1,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
+  return {done:row.status===3?null:row.status===1,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
  }
  const taskInfo=d?.result?.taskInfo;
  if(json?.code!==0||d?.bizCode!==0||taskInfo?.requestStatusCode!==1||
@@ -1662,7 +1664,9 @@ function jdBenefitCapture(host,crypto,req,res){
  const formKeys=channel.key==='gifts'?['body','h5st','x-api-eid-token']:
   channel.key==='card'?['cthr','client','clientVersion','t','loginWQBiz','appid','functionId','body','h5st','x-api-eid-token']:
   ['appid','t','functionId','client','uuid','body','h5st','x-api-eid-token'];
- if(!jdBenefitOnlyKeys(urlParams,queryKeys)||!jdBenefitOnlyKeys(form,formKeys)||!jdBenefitOpaque(p['x-api-eid-token']))return null;
+ const shortCardQuery=channel.key==='card'&&role==='query'&&
+  jdBenefitOnlyKeys(form,formKeys.filter(k=>!['clientVersion','loginWQBiz'].includes(k)));
+ if(!jdBenefitOnlyKeys(urlParams,queryKeys)||(!jdBenefitOnlyKeys(form,formKeys)&&!shortCardQuery)||!jdBenefitOpaque(p['x-api-eid-token']))return null;
  const json=JSON.parse(res.body), day=jsDay();
  const state=role==='query'?jdBenefitState(channel,json,day):null;
  if(role==='claim')jdBenefitReward(channel,json,day,body);
