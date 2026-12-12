@@ -1322,9 +1322,10 @@ function jbCapture(host,request,response,decode){
  const pins=rawCookie.split(';').map(x=>x.trim()).filter(x=>x.startsWith('pt_pin='));if(pins.length>1||pins.length===1&&pins[0].slice(7)!==pair.pin)return null;
  const bound=host.read(JS_KEYS.bound,null)?.pin,old=jbProfile(task,host.read),at=host.observedAt||Date.now();
  const slot=claim?'claim':'query';
- // 京造的查询与提交响应可能先后抵达，分别保留各自最新的模板。
+ // 各馆的查询与提交响应可能先后抵达，分别保留各自最新的模板。
+ const independentTemplates=['jingzao','phoneHall','medicalDeviceHall'].includes(task);
  const previousTemplate=old?.templates?.[slot];
- const lastCapture=task==='jingzao'?(previousTemplate?.capturedAt??(previousTemplate?old.capturedAt:0)):old?.capturedAt;
+ const lastCapture=independentTemplates?(previousTemplate?.capturedAt??(previousTemplate?old.capturedAt:0)):old?.capturedAt;
  if(bound&&bound!==pair.pin||old?.pin&&old.pin!==pair.pin||at<Number(lastCapture||0))return null;
  const h={};for(const k of ['User-Agent','Referer','Origin','x-referer-page','request-from','x-rp-client','wg-sdk-token',...(JB_SEPARATE_CONTEXT.includes(task)?['Accept']:[])]){const v=jsHeader(request.headers,k);if(v)h[k]=v;}
  if(!h['User-Agent'])return null;
@@ -1388,7 +1389,7 @@ function jbCapture(host,request,response,decode){
  else if(task==='wallet')body={};
  else if(f===c.query)body={client:b.client,clientVersion:b.clientVersion};
  else {const x=jbInner(b);body={};for(const k of ['client','clientVersion','extParam','activity_id','template_id','floor_id','enc'])if(x[k]!==undefined)body[k]=x[k];if(typeof body.enc!=='string'||body.enc.length>4096)return null;}
- const template={params,body,...(task==='jingzao'?{capturedAt:at}:{})};
+ const template={params,body,...(independentTemplates?{capturedAt:at}:{})};
  if(JB_SEPARATE_CONTEXT.includes(task)){
   template.headers={...h};
   delete template.headers.Cookie;
@@ -1396,7 +1397,7 @@ function jbCapture(host,request,response,decode){
   if(signing)template.signing=signing;
  }
  profile.templates=profile.templates||{};profile.templates[slot]=template;
- if(task!=='jingzao'||at>=Number(old?.capturedAt||0)){
+ if(!independentTemplates||at>=Number(old?.capturedAt||0)){
   profile.headers=h;profile.capturedAt=at;
  }
  profile.captureVersion='2026-11-08.1';
@@ -1412,7 +1413,7 @@ function jbCapture(host,request,response,decode){
   host.write('QL_BRIDGE_CREDENTIAL_V1',{...direct,capturedAt:at,source:'combined-signin'});
   if(previous?.cookie!==direct.cookie)updated.push(JS_KEYS.login);
  }
- const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||['snacksHall','fashion','jingzao'].includes(task))&&!wasReady&&isReady(profile);
+ const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates||['snacksHall','fashion'].includes(task))&&!wasReady&&isReady(profile);
  return {updated,first:!old||old.captureVersion!=='2026-11-08.1'||becameReady};
 }
 
@@ -1796,7 +1797,7 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
     console.log('[种豆凭据] '+r.plantStatus);
     if(r.plantNotify)$notification.post('种豆得豆','凭据获取',r.plantStatus);
    }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[签到凭据 2026-11-08.1] 已更新：'+text);
-    for(const task of ['gear','gearAI','jingzao',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
+    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
     if(r.updated.includes(JS_KEYS.login)||r.first)$notification.post('京东签到','凭据已更新',text);}
   }catch(_){console.log('[签到凭据] 获取未完成，保留原记录');}
   finally{$done({});}
