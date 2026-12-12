@@ -1294,7 +1294,9 @@ function jbCapture(host,request,response,decode){
  const task=Object.keys(JB_CONFIG).find(k=>jbScope(k,p,b));if(!task)return null;
  if(request.method==='GET'&&(task!=='hardware'||f!==JB_CONFIG.hardware.claim))return null;
  const c=JB_CONFIG[task],claim=f===c.claim;
- if(String(request.url).split('?')[0]!==jbEndpoint(task,claim)&&[...JB_SEPARATE_CONTEXT,'gear','gearAI','campus','jingzao','outlet','phoneHall','medicalDeviceHall','snacksHall','fashion'].includes(task))return null;
+ const endpoint=String(request.url).split('?')[0];
+ const familyQueryAlias=task==='homeEssentials'&&!claim&&endpoint==='https://api.m.jd.com/api';
+ if(endpoint!==jbEndpoint(task,claim)&&!familyQueryAlias&&[...JB_SEPARATE_CONTEXT,'gear','gearAI','campus','jingzao','outlet','phoneHall','medicalDeviceHall','snacksHall','fashion'].includes(task))return null;
  const j=JSON.parse(response.body||'{}');
  if(task==='trialDaily'){
   if(claim){if(b.ext.doReceiveRewards!==1)return null;trialDailyBeans(j);}
@@ -1323,7 +1325,7 @@ function jbCapture(host,request,response,decode){
  const bound=host.read(JS_KEYS.bound,null)?.pin,old=jbProfile(task,host.read),at=host.observedAt||Date.now();
  const slot=claim?'claim':'query';
  // 各馆的查询与提交响应可能先后抵达，分别保留各自最新的模板。
- const independentTemplates=['jingzao','phoneHall','medicalDeviceHall'].includes(task);
+ const independentTemplates=['jingzao','phoneHall','medicalDeviceHall','snacksHall','homeEssentials'].includes(task);
  const previousTemplate=old?.templates?.[slot];
  const lastCapture=independentTemplates?(previousTemplate?.capturedAt??(previousTemplate?old.capturedAt:0)):old?.capturedAt;
  if(bound&&bound!==pair.pin||old?.pin&&old.pin!==pair.pin||at<Number(lastCapture||0))return null;
@@ -1413,7 +1415,7 @@ function jbCapture(host,request,response,decode){
   host.write('QL_BRIDGE_CREDENTIAL_V1',{...direct,capturedAt:at,source:'combined-signin'});
   if(previous?.cookie!==direct.cookie)updated.push(JS_KEYS.login);
  }
- const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates||['snacksHall','fashion'].includes(task))&&!wasReady&&isReady(profile);
+ const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates||task==='fashion')&&!wasReady&&isReady(profile);
  return {updated,first:!old||old.captureVersion!=='2026-11-08.1'||becameReady};
 }
 
@@ -1797,7 +1799,7 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
     console.log('[种豆凭据] '+r.plantStatus);
     if(r.plantNotify)$notification.post('种豆得豆','凭据获取',r.plantStatus);
    }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[签到凭据 2026-11-08.1] 已更新：'+text);
-    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
+    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall','snacksHall',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
     if(r.updated.includes(JS_KEYS.login)||r.first)$notification.post('京东签到','凭据已更新',text);}
   }catch(_){console.log('[签到凭据] 获取未完成，保留原记录');}
   finally{$done({});}
