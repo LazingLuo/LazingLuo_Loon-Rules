@@ -1600,7 +1600,7 @@ function jdBenefitState(channel,json,day){
    Number.isSafeInteger(r.grade)&&r.grade>=1&&r.grade<=grade&&[0,1,3].includes(r.status));
   const row=matches[0];
   if(matches.length!==1||!jdBenefitNumericId(row.pid)||!jdBenefitNumericId(row.ruleId))jdBenefitStop('未确认唯一可用的每日京豆权益');
-  return {done:row.status===3?null:row.status===1,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
+  return {done:row.status===1||row.status===3,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
  }
  const taskInfo=d?.result?.taskInfo;
  if(json?.code!==0||d?.bizCode!==0||taskInfo?.requestStatusCode!==1||

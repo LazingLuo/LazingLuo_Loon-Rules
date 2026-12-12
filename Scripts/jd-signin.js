@@ -1,6 +1,6 @@
 // 京东合并签到 2026-11-08.1; fixed check-in scope, local credentials.
 // Fixed signup scope. Activity/gameplay task execution is deliberately absent.
-const JS_VERSION='2026-12-12.3';
+const JS_VERSION='2026-12-12.4';
 const JS_KEYS={login:'JD_SIGNIN_LOGIN_V1',extra:'JD_SIGNIN_EXTRA_ACCOUNT_V1',bound:'JD_SIGNIN_ACCOUNT_V1',last:'JD_SIGNIN_LAST_V1',history:'JD_SIGNIN_HISTORY_V1',lock:'JD_SIGNIN_LOCK_V1',attempts:'JD_SIGNIN_ATTEMPTS_V1'};
 const JS_TASKS=[['daily','普通签到'],['scratch','每日刮卡'],['blindbox','PLUS盲盒'],['jxzy','京喜签到'],['finance','金融签到＋双签'],['home','家电家居'],['index','京东指数签到'],['medical','看病买药签到'],['gameDaily','互动游戏签到'],['gear','装备馆签到'],['gearAI','AI装备馆签到'],['wallet','赚话费签到'],['used','特价二手签到'],['furnishing','家居馆'],['service','京东服务签到'],['campus','京东校园签到'],['housekeeping','家政签到'],['healthKit','互医签到'],['jingzao','京东京造'],['outlet','大牌奥莱'],['novelty','新奇集市（拆盲盒）'],['phoneHall','手机馆'],['medicalDeviceHall','医疗器械馆'],['babyHall','母婴馆'],['snacksHall','零食广场'],['homeEssentials','家庭常备'],['fashion','服饰美妆'],['trialDaily','试用领取'],['market','京东超市'],['card','礼品卡'],['gifts','京东好礼']];
 // Separate daily sign-in observed in HAR475. No medical browsing automation.
@@ -182,7 +182,7 @@ function jdBenefitState(channel,json,day){
    Number.isSafeInteger(r.grade)&&r.grade>=1&&r.grade<=grade&&[0,1,3].includes(r.status));
   const row=matches[0];
   if(matches.length!==1||!jdBenefitNumericId(row.pid)||!jdBenefitNumericId(row.ruleId))jdBenefitStop('未确认唯一可用的每日京豆权益');
-  return {done:row.status===3?null:row.status===1,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
+  return {done:row.status===1||row.status===3,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
  }
  const taskInfo=d?.result?.taskInfo;
  if(json?.code!==0||d?.bizCode!==0||taskInfo?.requestStatusCode!==1||
@@ -293,7 +293,6 @@ async function jdBenefitRun(host,crypto,channel) {
  try {
   const before=await query('查询签到状态');
   if(before.done)return {status:'already_done'};
-  if(before.done===null)return {status:'manual_required',detail:'礼品卡今日权益状态待确认，请查看 App'};
   if(!profile.claim)return {status:'missing',detail:'缺少提交凭据，请在 App 手动完成一次'};
   const journalKey=jdBenefitKey('attempt.'+channel.key), attempt=host.read(journalKey,null);
   if(attempt?.day===day&&attempt.pin===profile.pin)return {status:'pending',detail:'今日已尝试提交，请在 App 查看'};
