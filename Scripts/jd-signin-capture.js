@@ -1325,7 +1325,7 @@ function jbCapture(host,request,response,decode){
  const bound=host.read(JS_KEYS.bound,null)?.pin,old=jbProfile(task,host.read),at=host.observedAt||Date.now();
  const slot=claim?'claim':'query';
  // 各馆的查询与提交响应可能先后抵达，分别保留各自最新的模板。
- const independentTemplates=['jingzao','phoneHall','medicalDeviceHall','snacksHall','homeEssentials'].includes(task);
+ const independentTemplates=['jingzao','phoneHall','medicalDeviceHall','snacksHall','homeEssentials','fashion','trialDaily'].includes(task);
  const previousTemplate=old?.templates?.[slot];
  const lastCapture=independentTemplates?(previousTemplate?.capturedAt??(previousTemplate?old.capturedAt:0)):old?.capturedAt;
  if(bound&&bound!==pair.pin||old?.pin&&old.pin!==pair.pin||at<Number(lastCapture||0))return null;
@@ -1348,7 +1348,7 @@ function jbCapture(host,request,response,decode){
   const env=decode(sig[7]);
   if(![pair.pin,decodeURIComponent(pair.pin)].includes(env?.pp?.p1)){diagnostic('签名账号与主账号不一致，保留原凭据');return null;}
   signing={environment:sig[7],encoding:sig[9],eidToken:p['x-api-eid-token']||'',capturedAt:at,...(task==='hardware'?{appId}:{})};
-  profile.signing=signing;
+  if(!independentTemplates||at>=Number(profile.signing?.capturedAt||0))profile.signing=signing;
  }
  if(c.craft&&typeof b.signStr==='string'&&b.signStr!==jbBodySign(b))return null;
  if(!profile.signing&&c.craft&&!c.requireObservedClaim){
@@ -1415,7 +1415,7 @@ function jbCapture(host,request,response,decode){
   host.write('QL_BRIDGE_CREDENTIAL_V1',{...direct,capturedAt:at,source:'combined-signin'});
   if(previous?.cookie!==direct.cookie)updated.push(JS_KEYS.login);
  }
- const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates||task==='fashion')&&!wasReady&&isReady(profile);
+ const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates)&&!wasReady&&isReady(profile);
  return {updated,first:!old||old.captureVersion!=='2026-11-08.1'||becameReady};
 }
 
@@ -1687,14 +1687,17 @@ function jdBenefitCapture(host,crypto,req,res){
  if(!headers['User-Agent']||headers.Origin!==channel.page.split('/').slice(0,3).join('/'))return null;
  headers.Referer=String(jsHeader(req.headers,'Referer'));
  const old=host.read(jdBenefitKey(channel.key),null);
- const oldTime=old?.[role]?.capturedAt;
  const capturedAt=host.observedAt||Date.now();
- if(oldTime&&oldTime>capturedAt)return null;
  const profile=old?.pin===pin?old:{pin};
- if(channel.key==='card'&&role==='claim'){
-  const equity=profile.query?.equity;
-  if(equity?.day!==day||equity.pid!==body.pid||equity.ruleId!==body.ruleId)return null;
- }
+ const pending=channel.key==='card'?profile.pendingClaim:null;
+ const oldTime=Math.max(Number(profile[role]?.capturedAt||0),role==='claim'?Number(pending?.snapshot?.capturedAt||0):0);
+ if(oldTime>capturedAt)return null;
+ const ready=!!(profile.query&&profile.claim);
+ const equity=profile.query?.equity;
+ const cardClaim=channel.key==='card'&&role==='claim';
+ const matchesEquity=(expected,actual)=>expected?.day===actual?.day&&expected?.pid===actual?.pid&&expected?.ruleId===actual?.ruleId;
+ const claimEquity=cardClaim?{day,pid:body.pid,ruleId:body.ruleId}:null;
+ if(cardClaim&&equity?.day===day&&!matchesEquity(equity,claimEquity))return null;
  const {h5st,'x-api-eid-token':eidToken,...safeForm}=form;
  delete safeForm.body;
  // Rebuild one-time tokens and assignment/benefit IDs from the live query.
@@ -1707,9 +1710,24 @@ function jdBenefitCapture(host,crypto,req,res){
   ...(channel.key==='card'&&state?{equity:{day,pid:state.pid,ruleId:state.ruleId}}:{}),
   extraCookie:pageCookieParts.filter(x=>!/^pt_(?:pin|key)=/.test(x)).join(';')
  };
- const ready=!!(profile.query&&profile.claim);
- host.write(jdBenefitKey(channel.key),{...profile,[role]:snapshot});
- return {benefitLabel:channel.name,benefitReady:!ready&&!!profile[role==='query'?'claim':'query']};
+ const next={...profile};
+ if(cardClaim&&equity?.day!==day){
+  // A successful claim can arrive before the daily equity query. Keep it
+  // separate until the account's exact day, PID and rule ID have been verified.
+  next.pendingClaim={equity:claimEquity,snapshot};
+ }else{
+  next[role]=snapshot;
+  if(channel.key==='card'){
+   if(role==='claim')delete next.pendingClaim;
+   else if(pending){
+    if(matchesEquity(snapshot.equity,pending.equity)&&pending.snapshot.capturedAt>=Number(next.claim?.capturedAt||0))
+     next.claim=pending.snapshot;
+    delete next.pendingClaim;
+   }
+  }
+ }
+ host.write(jdBenefitKey(channel.key),next);
+ return {benefitLabel:channel.name,benefitReady:!ready&&!!(next.query&&next.claim)};
 }
 
 async function jsCapture(host,request,response,parsers,decode){
@@ -1799,7 +1817,7 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
     console.log('[种豆凭据] '+r.plantStatus);
     if(r.plantNotify)$notification.post('种豆得豆','凭据获取',r.plantStatus);
    }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[签到凭据 2026-11-08.1] 已更新：'+text);
-    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall','snacksHall',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
+    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall','snacksHall','fashion',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
     if(r.updated.includes(JS_KEYS.login)||r.first)$notification.post('京东签到','凭据已更新',text);}
   }catch(_){console.log('[签到凭据] 获取未完成，保留原记录');}
   finally{$done({});}
