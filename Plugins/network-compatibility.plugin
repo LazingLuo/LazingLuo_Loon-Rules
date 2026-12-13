@@ -1,7 +1,8 @@
 #!name = 国内应用网络兼容
+#!icon = https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/icons/network-compatibility.png
 #!desc = 保留常用应用的网络兼容设置，浦发银行官方域名直连；不屏蔽银行安全检测请求。
 #!loon_version = 3.5.3(1014)
-#!date = 2026-12-13
+#!date = 2026-12-14
 
 # General 条目根据用户提供的旧版“跳过”插件（原作者 mieqq）整理。
 # skip-proxy 仅属于 HTTP Proxy 绕过，real-ip 仅调整 DNS 返回值。
