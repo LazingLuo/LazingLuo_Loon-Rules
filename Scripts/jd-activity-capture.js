@@ -174,6 +174,11 @@ function jsTarget(task,o){
  if(task==='index'&&(b.craftId!=='6a8270f9a65ae0dacfa38042'||p.appid!=='jx_h5_babel'))throw Error('京东指数签到活动不符');
  if(task==='medical'&&!jsMedicalScope(p,b))throw Error('看病买药签到参数不符');
 }
+const JDC_PLUS_PAGE=/^https:\/\/pro\.m\.jd\.com\/mall\/active\/2pjYk2h525q3hXAkeGCfd5TgmYBD\/index\.html(?:\?|$)/;
+function jdcPlusQuery(p,b,referer) {
+  return p.functionId==='bff_marketing_interaction'&&p.appid==='plus_business'&&p.scene==='blindBox'&&
+    b.scene==='blindBox'&&b.touchPoint==='secondaryPage'&&b.version==='261111'&&JDC_PLUS_PAGE.test(referer||'');
+}
 function runRetailCapture(context){
 const {$request,$response,$argument,$persistentStore,$notification,$script,$httpClient,console}=context;
 const $done=()=>{};
@@ -289,7 +294,8 @@ function jdcLoginObservedAt() {
     }
     else if (fid === 'bff_marketing_interaction' && params.appid === 'plus_business') {
       const body=JSON.parse(params.body||'{}');
-      if(body.scene==='blindBox' && ['purePlusIndexNew2608','plusIndexHistory'].includes(body.touchPoint)) kind='query';
+      if(jdcPlusQuery(params,body,jdcHeader($request.headers,'Referer'))) kind='secondaryQuery';
+      else if(body.scene==='blindBox' && ['purePlusIndexNew2608','plusIndexHistory'].includes(body.touchPoint)) kind='query';
       else if(body.scene==='commonReceiveBlindBox' && body.touchPoint==='purePlusIndex') kind='interaction';
       else return;
       mode='blindbox';
@@ -311,6 +317,10 @@ function jdcLoginObservedAt() {
     const cookie = jdcHeader($request.headers, 'cookie');
     const pin = jdcCookie(cookie, 'pt_pin');
     if (!pin || !jdcCookie(cookie, 'pt_key')) throw new Error('未获取完整登录凭据');
+    if(kind==='secondaryQuery'){
+      const env=farmDecodeEnvironment(sig[7]);
+      if(![pin,decodeURIComponent(pin)].includes(env.pp?.p1)||!Array.isArray(data.rs.taskInfo?.assignmentList))return;
+    }
     const headers = {};
     ['Cookie', 'User-Agent', 'Referer', 'Origin', 'x-rp-client', 'x-referer-page', 'request-from', 'x-babel-ihub', 'withcredentials', 'headers', 'swimlane', 'mark'].forEach(name => {
       const value = jdcHeader($request.headers, name);
@@ -323,13 +333,15 @@ function jdcLoginObservedAt() {
     const previous = state.modes[mode] || {};
     const isNew = !previous[kind] || !previous[kind].referenceEnvironmentEncoded;
     previous[kind] = {endpoint, params, capturedAt:Date.now(), signatureAppId:expected, signatureParameterEncoding:sig[9], referenceEnvironmentEncoded:sig[7]};
-    previous.headers = headers;
-    previous.capturedAt = Date.now();
+    if(kind==='secondaryQuery'||!previous.secondaryQuery){
+      previous.headers = headers;
+      previous.capturedAt = Date.now();
+    }
     state.modes[mode] = previous;
     jdcSyncLogin(state,cookie,'activity:'+mode,jdcLoginObservedAt());
     jdcWrite(JDC_KEY, state);
-    console.log('[京东签到] 已保存' + jdcLabel(mode) + (kind === 'query' ? '任务查询凭据' : '领取请求模板') + '（未修改原请求）');
-    if (isNew) $notification.post('京东签到测试', jdcLabel(mode) + '凭据已保存', kind === 'query' ? '可以在 Loon 中手动运行对应测试。' : '已保存领取模板；还需进入活动页面获取任务查询凭据。');
+    console.log('[京东签到] 已保存' + jdcLabel(mode) + (kind === 'interaction' ? '领取请求模板' : '任务查询凭据') + '（未修改原请求）');
+    if (isNew) $notification.post('京东签到测试', jdcLabel(mode) + '凭据已保存', kind === 'interaction' ? '已保存领取模板；还需进入活动页面获取任务查询凭据。' : '可以在 Loon 中手动运行对应测试。');
   } catch (e) {
     console.log('[京东签到] ' + e.message);
     $notification.post('京东签到测试', '凭据获取未完成', e.message);
@@ -935,6 +947,16 @@ const clean=Object.assign({},body);delete clean.signStr;return Xe(JSON.stringify
 }
 // Independent daily sign-ins observed in HAR480/484/485/487. No browsing or assistance.
 const JB_CONFIG={
+ fashion:{key:'JD_TEST_FASHION_SIGNIN_V1',label:'服饰美妆',page:'https://pro.m.jd.com/mall/active/jgwurvXVswT7VFuX4S5DG2aaK1T/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'69266d9f129fbf6b80a8b1cd',requireObservedClaim:true},
+ trialDaily:{key:'JD_TEST_TRIAL_DAILY_V1',label:'试用领取',page:'https://pro.m.jd.com/mall/active/G7sQ92vWSBsTHzk4e953qUGWQJ4/index.html',appid:'newtry',endpoint:'',query:'qryH5BabelFloors',claim:'common_do_task',apps:{qryH5BabelFloors:'35fa0',common_do_task:'35fa0'},assignment:'2WZdKGbreg4ANJf1SE5mECpxAV8S',activity:'G7sQ92vWSBsTHzk4e953qUGWQJ4',floor:'122572153',pageId:'5366891',channel:'ttt63',requireObservedClaim:true},
+ babyHall:{key:'JD_TEST_BABY_HALL_V1',label:'母婴馆',page:'https://pro.m.jd.com/mall/active/3BbAVGQPDd6vTyHYjmAutXrKAos6/index.html',appid:'signed_wh5_ihub',endpoint:'',query:'bean_deliverySign_home',claim:'bean_deliverySign_sign',apps:{bean_deliverySign_home:'c1e85',bean_deliverySign_sign:'987dd'},activity:'4824',requireObservedClaim:true},
+ snacksHall:{key:'JD_TEST_SNACKS_HALL_V1',label:'零食广场',page:'https://pro.m.jd.com/mall/active/4P6FHPYc6G8MYwTcfvVUh2TFVKMb/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'6a79bc3514ac70db76cf86dc',requireObservedClaim:true},
+ homeEssentials:{key:'JD_TEST_HOME_ESSENTIALS_V1',label:'家庭常备',page:'https://pro.m.jd.com/mall/active/sSFiqWRdzGTU9ByynawT1k5mix4/index.html',appid:'laputa',endpoint:'client.action',query:'mb2capp_ma_queryActivityPageInfo',claim:'mb2capp_ma_doDailyAttendance',apps:{},requireObservedClaim:true},
+ phoneHall:{key:'JD_TEST_PHONE_HALL_V1',label:'手机馆',page:'https://pro.m.jd.com/mall/active/Y9FVe619hMoajzqpxky1CQQJAkk/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'6a62024d81c312970b2026ca',requireObservedClaim:true},
+ medicalDeviceHall:{key:'JD_TEST_MEDICAL_DEVICE_HALL_V1',label:'医疗器械馆',page:'https://pro.m.jd.com/mall/active/gTZQx9VStunoXz1WTiBKhWGQeZ6/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'6a69cb5eadb0b3433740b0eb',requireObservedClaim:true},
+ novelty:{key:'JD_TEST_NOVELTY_V1',label:'新奇集市（拆盲盒）',page:'https://pro.m.jd.com/mall/active/4Va8jNzzHPqgTUhxwiTn9PHyVZCB/index.html',appid:'Bigsale',endpoint:'',query:'common_task_list',claim:'common_do_task',apps:{common_task_list:'7f3ea',common_do_task:'7f3ea'},requireObservedClaim:true},
+ jingzao:{key:'JD_TEST_JINGZAO_V1',label:'京东京造',page:'https://pro.m.jd.com/mall/active/WFJKWrVftPmGdDENfVqJU8BCB5c/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'69b020d1ff1c5603295caf86',requireObservedClaim:true},
+ outlet:{key:'JD_TEST_OUTLET_V1',label:'大牌奥莱',page:'https://pro.m.jd.com/mall/active/gFkdsmZNGWwvzFTRT76janC1ThJ/index.html',appid:'signed_wh5_ihub',endpoint:'',query:'bean_deliverySign_home',claim:'bean_deliverySign_sign',apps:{bean_deliverySign_home:'c1e85',bean_deliverySign_sign:'987dd'},requireObservedClaim:true},
  housekeeping:{key:'JD_HOUSEKEEPING_DAILY_ACCOUNT_V1',label:'家政签到',page:'https://pro.m.jd.com/mall/active/38E8Wr8zHfU4JZTMTfZ2At5pVKZt/index.html',appid:'JDHOME_TARO',endpoint:'',query:'checkInTaskList',claim:'checkInTaskDo',apps:{checkInTaskList:'35fa0',checkInTaskDo:'35fa0'}},
  healthKit:{key:'JD_HEALTH_KIT_SIGNIN_ACCOUNT_V1',label:'互医签到',page:'https://laputa.jd.com/',appid:'jdh-middle',claimAppid:'laputa',query:'jdh_bm_getKitTask',claim:'jdh_msoa_doTaskGw',apps:{jdh_bm_getKitTask:'f0e57',jdh_msoa_doTaskGw:'f0e57'}},
  gearAI:{key:'JD_GEAR_AI_DAILY_ACCOUNT_V1',label:'AI装备馆签到',page:'https://pro.m.jd.com/mall/active/3skw64E2o8zoGcqm41gsewXHgdvR/index.html',appid:'jx_h5_babel',query:'jxzy_active_querySign',claim:'jxzy_active_drawSign',apps:{jxzy_active_drawSign:'c50cc'},craft:'6a66f5511177f59203da3347',requireObservedClaim:true},
@@ -949,7 +971,7 @@ const JB_CONFIG={
 };
 const JD_CAMPAIGN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const JD_CAMPAIGN_ID_EXT = /^[A-Za-z0-9_-]{1,256}$/;
-const JB_SEPARATE_CONTEXT = ['hardware','service','furnishing','housekeeping','healthKit'];
+const JB_SEPARATE_CONTEXT = ['hardware','service','furnishing','housekeeping','healthKit','outlet','novelty','babyHall','homeEssentials','trialDaily'];
 const jbServiceFamily = task => task === 'service' || task === 'housekeeping';
 
 function jbCampusBase(body) {
@@ -974,7 +996,8 @@ function jbCampusSignState(response) {
 
 function jbHealthKitState(data, day) {
  if (data?.activityId !== 34703 || data.appKey !== '250141600001' || data.channel !== 'jdhapp' ||
-     data.taskType !== 10024 || data.addPrizeName !== '健康币' || data.extData?.awardType !== 2 ||
+     data.taskType !== 10024 ||
+     (data.addPrizeName !== '健康币' && !(data.status === 1 && data.addPrizeName == null)) || data.extData?.awardType !== 2 ||
      ![1, 4].includes(data.status) || !JD_CAMPAIGN_ID_EXT.test(data.encodeId || '') ||
      !Number.isSafeInteger(data.dateTime) || new Date(data.dateTime + 8 * 3600000).toISOString().slice(0, 10) !== day) {
   throw Error('互医签到状态变化');
@@ -1048,6 +1071,25 @@ function jbScope(task,p,b){
  const c=jbConfig(task,b),f=p.functionId;if(!c||![c.query,c.claim].includes(f))return false;
  const claim=f===c.claim;
  if(p.appid!==(claim?(c.claimAppid||c.appid):c.appid))return false;
+ if(task==='trialDaily'){
+  if(p.client!=='apple')return false;
+  if(claim){
+   const ext=b.ext,scene=b.extMap;
+   return Object.keys(b).length===6&&b.channelId==='20'&&b.itemId==='1'&&b.assignmentId===c.assignment&&b.actionType==='0'&&
+    ext?.queryReceiveTimes===1&&((Object.keys(ext).length===1)||(Object.keys(ext).length===2&&ext.doReceiveRewards===1))&&
+    scene?.sceneType===1&&scene.babelChannel===c.channel&&Object.keys(scene).length===2;
+  }
+  const floor=b.queryFloorsParam,floorParams=floor?.floorParams,entry=floorParams?.[c.floor];
+  return Object.keys(b).length===5&&b.activityId===c.activity&&b.pageId===c.pageId&&b.siteClient==='m'&&
+   b.siteClientVersion===''&&floor?.type==='2'&&Object.keys(floor).length===2&&entry?.babelChannel===c.channel&&
+   Object.keys(floorParams).length===1&&Object.keys(entry).length===1;
+ }
+ if(task==='novelty')return p.client==='apple'&&b.channelId==='8'&&(claim?
+  Object.keys(b).length===5&&b.itemId==='1'&&b.actionType===0&&JD_CAMPAIGN_ID_EXT.test(b.assignmentId||'')&&b.ext?.doReceiveRewards===null:
+  Object.keys(b).length===3&&b.ext?.queryReceiveTimes===1&&b.extMap?.sceneType===2);
+ if(task==='homeEssentials')return p.client==='iOS'&&Object.keys(b).length===2&&
+  JD_CAMPAIGN_ID.test(b.encryptProjectId||'')&&JD_CAMPAIGN_ID.test(b.encryptAssignmentId||'');
+ if(task==='outlet'||task==='babyHall')return p.client==='ios'&&b.activityId===(c.activity||'5383')&&(claim?Object.keys(b).length===1:b.iHubType==='simple'&&Object.keys(b).length===2);
  if(task==='healthKit'){
   if(p.client!=='wh5'||b.channel!=='jdhapp')return false;
   return claim?b.appKey==='250141600001'&&b.infoId==='kits'&&b.platform===3&&JD_CAMPAIGN_ID_EXT.test(b.encodeId||''):
@@ -1082,6 +1124,17 @@ function jbScope(task,p,b){
  const x=jbInner(b);return b.appid===c.appid&&b.sign===11&&Number.isSafeInteger(b.t)&&x?.activity_id===c.activity&&x.template_id==='00043621'&&x.floor_id==='133505424'&&x.taskType===0&&typeof x.encryptAssignmentId==='string'&&/^[-_A-Za-z0-9]{1,256}$/.test(x.encryptAssignmentId)&&!Object.prototype.hasOwnProperty.call(x,'actionType')&&x.extParam?.sceneid==='babel_'+c.activity;
 }
 function jbData(task,j){
+ if(task==='novelty'){
+  if(j?.data?.bizCode===-106)throw Error('新奇集市接口繁忙（-106），本项停止');
+  if(j?.code!==0||j.data?.bizCode!==0||!j.data.result)throw Error('新奇集市签到接口未通过');
+  return j.data.result;
+ }
+ if(task==='homeEssentials'){
+  if(j?.code!=='0000'||j.success!==true||!j.data)throw Error('家庭常备签到接口未通过');
+  return j.data;
+ }
+ if(task==='babyHall'&&(j?.code!==0||j.data?.bizCode!==0||!j.data.result))throw Error('母婴馆签到接口未通过');
+ if(task==='outlet'&&(j?.data?.bizCode!==0||!j.data.result))throw Error('大牌奥莱签到接口未通过');
  if(task==='furnishing'){
   if(j?.success!==true||j.code!==0||!j.data||j.data.degradeFlag===true)throw Error('家居馆签到接口未通过');
   return j.data;
@@ -1102,8 +1155,80 @@ function jbData(task,j){
  const ok=task==='wallet'?j?.code===200:task==='hardware'?j?.success===true&&j.resultCode===0&&j.data?.subCode==='0'&&j.data.hasRisk!==true&&j.data.login!==false:j?.success!==false&&j?.code===0;
  if(!ok||!j.data||typeof j.data!=='object'||Array.isArray(j.data))throw Error('签到接口未通过');return j.data;
 }
+function trialDailyState(j){
+ const c=JB_CONFIG.trialDaily;
+ if(String(j?.code)!=='0'||j.isLogin!==true||j.encodeActivityId!==c.activity||
+    !j.floorResponse||typeof j.floorResponse!=='object'||Array.isArray(j.floorResponse)){
+  throw Error('试用领取福利状态不明确');
+ }
+ const floor=j.floorResponse[c.floor];
+ if(!floor)return {done:null};
+ const service=floor.providerData;
+ if(String(service?.code)!=='0'||service?.success!==true)throw Error('试用领取福利状态不明确');
+ const reply=service.data?.taskReward;
+ if(!reply)return {done:null};
+ const list=reply.data?.result?.taskInfo?.taskList;
+ if(reply.code!==0||reply.data?.bizCode!==0||reply.data.result?.taskInfo?.requestStatusCode!==1||!Array.isArray(list)){
+  throw Error('试用领取福利状态不明确');
+ }
+ const matches=list.filter(task=>task?.encryptAssignmentId===c.assignment);
+ if(!matches.length)return {done:null};
+ if(matches.length!==1)throw Error('试用领取福利状态不明确');
+ const row=matches[0];
+ if(row.assignmentType!==0||row.assignmentTimesLimit!==1||row.timesLimitType!==1)throw Error('试用领取福利状态不明确');
+ if(row.completionCnt===1&&row.completionFlag===true&&row.canReceiveTimes===0)return {done:true};
+ if(row.timeStatus!==1||row.userVerificationInfo?.userQulification!==true||row.userVerificationInfo?.userScore!==true||
+    row.preEncryptAssignmentId||row.preEncryptProjectId||row.lotteryEncryptId)return {done:null};
+ const rewards=row.rewards;
+ if(!Array.isArray(rewards)||rewards.length!==1||rewards[0]?.rewardType!==3||rewards[0].manualReward!==1||
+    rewards[0].inSendTime!==1||!Number.isSafeInteger(rewards[0].quantity)||rewards[0].quantity<=0)return {done:null};
+ if(row.completionCnt===0&&row.completionFlag===false&&row.canReceiveTimes===0)return {done:false,prepare:true};
+ if(row.completionCnt===1&&row.canReceiveTimes===1)return {done:false,prepare:false};
+ throw Error('试用领取福利状态不明确');
+}
+function trialDailyAssignment(j){
+ const assignment=j?.data?.result?.assignmentResult;
+ if(j?.code!==0||j.data?.bizCode!==0||assignment?.subCode!=='0'||
+    assignment.assignmentInfo?.completionCnt!==1||assignment.assignmentInfo?.maxTimes!==1){
+  throw Error('试用领取福利接口未通过');
+ }
+ return assignment;
+}
+function trialDailyBeans(j){
+ const rewards=trialDailyAssignment(j).rewardsInfo;
+ const issued=rewards?.successRewards?.['3'];
+ if(rewards?.poolRewardZeroStock!==0||!Array.isArray(rewards.failRewards)||rewards.failRewards.length||
+    !Array.isArray(issued)||issued.length!==1||issued[0]?.rewardType!==3||
+    !Number.isSafeInteger(issued[0].quantity)||issued[0].quantity<=0||issued[0].quantity>100000){
+  throw Error('试用领取福利发放状态待确认');
+ }
+ return issued[0].quantity;
+}
 function jbState(task,j,day){
+ if(task==='trialDaily')return trialDailyState(j);
  const c=JB_CONFIG[task],d=jbData(task,j);
+ if(task==='novelty'){
+  const list=d.taskInfo?.taskList;
+  if(!Array.isArray(list)||list.length>100||d.taskInfo.requestStatusCode!==1)throw Error('新奇集市签到列表结构变化');
+  const rows=list.filter(row=>row?.assignmentType===5&&row.assignmentName==='每日签到');
+  const row=rows[0];
+  if(rows.length!==1||row.assignmentTimesLimit!==1||!JD_CAMPAIGN_ID_EXT.test(row.encryptAssignmentId||''))throw Error('新奇集市签到项目不明确');
+  if(row.completionFlag===true&&row.completionCnt===1)return {done:true};
+  if(row.completionFlag===false&&row.completionCnt===0&&row.timeStatus===1&&row.canParticipation===true)return {done:false,id:row.encryptAssignmentId};
+  throw Error('新奇集市签到状态不明确');
+ }
+ if(task==='homeEssentials'){
+  const info=d.dailySignInfo,list=info?.signList;
+  const today=Array.isArray(list)&&list.length<=31?list.filter(row=>row?.todayFlag===true):[];
+  if(today.length!==1||typeof today[0].signed!=='boolean'||!JD_CAMPAIGN_ID.test(info.encryptAssignmentId||''))throw Error('家庭常备签到状态不明确');
+  return {done:today[0].signed,id:info.encryptAssignmentId};
+ }
+ if(task==='outlet'||task==='babyHall'){
+  const status=d.result?.signButton?.status;
+  if(task==='babyHall'&&status===1&&d.result.riskLevel!=='noRisk')throw Error('母婴馆签到状态需在 App 确认');
+  if(status===1||status===2)return {done:status===2};
+  throw Error(c.label+'签到状态不明确');
+ }
  if(task==='furnishing')return jbFurnishingState(j,day);
  if(jbServiceFamily(task))return jbServiceState(d,day,task);
  if(task==='healthKit')return jbHealthKitState(d,day);
@@ -1170,10 +1295,23 @@ function jbCapture(host,request,response,decode){
  const task=Object.keys(JB_CONFIG).find(k=>jbScope(k,p,b));if(!task)return null;
  if(request.method==='GET'&&(task!=='hardware'||f!==JB_CONFIG.hardware.claim))return null;
  const c=JB_CONFIG[task],claim=f===c.claim;
- if(String(request.url).split('?')[0]!==jbEndpoint(task,claim)&&[...JB_SEPARATE_CONTEXT,'gear','gearAI','campus'].includes(task))return null;
+ const endpoint=String(request.url).split('?')[0];
+ const familyQueryAlias=task==='homeEssentials'&&!claim&&endpoint==='https://api.m.jd.com/api';
+ if(endpoint!==jbEndpoint(task,claim)&&!familyQueryAlias&&[...JB_SEPARATE_CONTEXT,'gear','gearAI','campus','jingzao','outlet','phoneHall','medicalDeviceHall','snacksHall','fashion'].includes(task))return null;
  const j=JSON.parse(response.body||'{}');
- jbData(task,j);
- if(!claim)jbState(task,j,jsDay());
+ if(task==='trialDaily'){
+  if(claim){if(b.ext.doReceiveRewards!==1)return null;trialDailyBeans(j);}
+ }else jbData(task,j);
+ if(!claim){
+  const state=jbState(task,j,jsDay());
+  if(task==='homeEssentials'&&state.id!==b.encryptAssignmentId)return null;
+ }else if(task==='homeEssentials'){
+  const {encryptAssignmentId,signList}=j.data;
+  if(encryptAssignmentId!==b.encryptAssignmentId||!Array.isArray(signList))return null;
+  const today=signList.filter(row=>row?.todayFlag===true);
+  if(today.length!==1||today[0].signed!==true)return null;
+ }else if(task==='babyHall'&&j.data.result.rewardSuccess!==true)return null;
+ else if(task==='novelty'&&(j.data.result.assignmentResult?.assignmentInfo?.encryptAssignmentId!==b.assignmentId||j.data.result.assignmentResult?.assignmentInfo?.completionCnt!==1))return null;
  else if(task==='campus'&&j.code!=='21034')return null;
  const referer=jsHeader(request.headers,'Referer');
  const ref=jsHeader(request.headers,'x-referer-page')||referer;
@@ -1186,13 +1324,23 @@ function jbCapture(host,request,response,decode){
  if(canonical&&canonical.pin!==pair.pin){diagnostic('账号不一致，保留原凭据');return null;}
  const pins=rawCookie.split(';').map(x=>x.trim()).filter(x=>x.startsWith('pt_pin='));if(pins.length>1||pins.length===1&&pins[0].slice(7)!==pair.pin)return null;
  const bound=host.read(JS_KEYS.bound,null)?.pin,old=jbProfile(task,host.read),at=host.observedAt||Date.now();
- if(bound&&bound!==pair.pin||old?.pin&&old.pin!==pair.pin||at<Number(old?.capturedAt||0))return null;
+ const slot=claim?'claim':'query';
+ // 各馆的查询与提交响应可能先后抵达，分别保留各自最新的模板。
+ const independentTemplates=['jingzao','phoneHall','medicalDeviceHall','snacksHall','homeEssentials','fashion','trialDaily'].includes(task);
+ const previousTemplate=old?.templates?.[slot];
+ const lastCapture=independentTemplates?(previousTemplate?.capturedAt??(previousTemplate?old.capturedAt:0)):old?.capturedAt;
+ if(bound&&bound!==pair.pin||old?.pin&&old.pin!==pair.pin||at<Number(lastCapture||0))return null;
  const h={};for(const k of ['User-Agent','Referer','Origin','x-referer-page','request-from','x-rp-client','wg-sdk-token',...(JB_SEPARATE_CONTEXT.includes(task)?['Accept']:[])]){const v=jsHeader(request.headers,k);if(v)h[k]=v;}
  if(!h['User-Agent'])return null;
  const fresh=direct&&(!canonical||at>=canonical.time);
  h.Cookie=(fresh?direct:canonical||pair).cookie+rawCookie.split(';').map(x=>x.trim()).filter(x=>x&&!/^pt_(?:key|pin)=/.test(x)).join(';')+';';
  const profile=old?jsClone(old):{pin:pair.pin,templates:{}};
- const wasReady=!!(old?.templates?.query&&old.signing&&(task!=='hardware'||old.templates.claim));
+ const isReady=profile=>{
+  const {query,claim}=profile?.templates||{};
+  return !!(query&&(!Object.keys(c.apps).length||profile.signing)&&
+   (!(c.requireObservedClaim||task==='hardware')||claim));
+ };
+ const wasReady=isReady(old);
  let signing;
  if(c.apps[f]){
   const sig=String(p.h5st||'').split(';');
@@ -1201,7 +1349,7 @@ function jbCapture(host,request,response,decode){
   const env=decode(sig[7]);
   if(![pair.pin,decodeURIComponent(pair.pin)].includes(env?.pp?.p1)){diagnostic('签名账号与主账号不一致，保留原凭据');return null;}
   signing={environment:sig[7],encoding:sig[9],eidToken:p['x-api-eid-token']||'',capturedAt:at,...(task==='hardware'?{appId}:{})};
-  profile.signing=signing;
+  if(!independentTemplates||at>=Number(profile.signing?.capturedAt||0))profile.signing=signing;
  }
  if(c.craft&&typeof b.signStr==='string'&&b.signStr!==jbBodySign(b))return null;
  if(!profile.signing&&c.craft&&!c.requireObservedClaim){
@@ -1212,7 +1360,22 @@ function jbCapture(host,request,response,decode){
   for(const k of ['openudid','area','gpsArea','x_app_key'])if(p[k]!==undefined)params[k]=p[k];
  }
  let body;
- if(task==='furnishing')body=claim?{}:{activityId:'4',isDistinguishReceivedNewUserAward:false,reqSource:1};
+ if(task==='trialDaily'){
+  for(const k of ['area','xAPIClientLanguage'])if(p[k]!==undefined)params[k]=p[k];
+  if(!p['x-api-eid-token'])return null;
+  body=b;
+ }else if(task==='novelty'){
+  for(const k of ['area','xAPIClientLanguage','model'])if(p[k]!==undefined)params[k]=p[k];
+  body=claim?{channelId:'8',itemId:'1',actionType:0,ext:{doReceiveRewards:null}}:{channelId:'8',ext:{queryReceiveTimes:1},extMap:{sceneType:2}};
+ }else if(task==='homeEssentials'){
+  for(const k of ['model','eid','x-api-eid-token'])if(p[k]!==undefined)params[k]=p[k];
+  if(!params.eid||!params['x-api-eid-token'])return null;
+  body={encryptProjectId:b.encryptProjectId,encryptAssignmentId:b.encryptAssignmentId};
+ }else if(task==='outlet'||task==='babyHall'){
+  for(const k of ['rfs','eid','appBuild'])if(p[k]!==undefined)params[k]=p[k];
+  const activityId=c.activity||'5383';
+  body=claim?{activityId}:{iHubType:'simple',activityId};
+ }else if(task==='furnishing')body=claim?{}:{activityId:'4',isDistinguishReceivedNewUserAward:false,reqSource:1};
  else if(task==='housekeeping'||task==='healthKit'){
   // Use the live task ID and sign-in progress when submitting.
   if(task==='housekeeping'){
@@ -1229,15 +1392,18 @@ function jbCapture(host,request,response,decode){
  else if(task==='wallet')body={};
  else if(f===c.query)body={client:b.client,clientVersion:b.clientVersion};
  else {const x=jbInner(b);body={};for(const k of ['client','clientVersion','extParam','activity_id','template_id','floor_id','enc'])if(x[k]!==undefined)body[k]=x[k];if(typeof body.enc!=='string'||body.enc.length>4096)return null;}
- const template={params,body};
+ const template={params,body,...(independentTemplates?{capturedAt:at}:{})};
  if(JB_SEPARATE_CONTEXT.includes(task)){
   template.headers={...h};
   delete template.headers.Cookie;
   if(template.headers.Referer?.split('?')[0]!==c.page)delete template.headers.Referer;
   if(signing)template.signing=signing;
  }
- profile.templates=profile.templates||{};profile.templates[claim?'claim':'query']=template;
- profile.headers=h;profile.capturedAt=at;profile.captureVersion='2026-11-08.1';
+ profile.templates=profile.templates||{};profile.templates[slot]=template;
+ if(!independentTemplates||at>=Number(old?.capturedAt||0)){
+  profile.headers=h;profile.capturedAt=at;
+ }
+ profile.captureVersion='2026-11-08.1';
  if(task==='gear'){
   const legacy=host.read(c.key,null);
   if(legacy?.pin===pair.pin && jbConfig('gearAI',legacy.templates?.query?.body||legacy.templates?.claim?.body) &&
@@ -1250,8 +1416,8 @@ function jbCapture(host,request,response,decode){
   host.write('QL_BRIDGE_CREDENTIAL_V1',{...direct,capturedAt:at,source:'combined-signin'});
   if(previous?.cookie!==direct.cookie)updated.push(JS_KEYS.login);
  }
- const ready=!!(profile.templates.query&&profile.signing&&(task!=='hardware'||profile.templates.claim));
- return {updated,first:!old||old.captureVersion!=='2026-11-08.1'||JB_SEPARATE_CONTEXT.includes(task)&&!wasReady&&ready};
+ const becameReady=(JB_SEPARATE_CONTEXT.includes(task)||independentTemplates)&&!wasReady&&isReady(profile);
+ return {updated,first:!old||old.captureVersion!=='2026-11-08.1'||becameReady};
 }
 
 function jsMedicalCapture(host,request,response,decode){
@@ -1355,13 +1521,236 @@ function plRound(j){
  return r;
 }
 
+const JD_BENEFIT_STORE = 'JD_SUPERMARKET_GIFTS_TEST_V1';
+const JD_BENEFIT_API = 'https://api.m.jd.com';
+const JD_BENEFIT_MARKET_CODE = 'cn_retail_jdsupermarket';
+const JD_BENEFITS = [
+ {
+  key:'market', name:'京东超市', app:'jd-super-market', signer:'35fa0', client:'m',
+  page:'https://pro.m.jd.com/mall/active/3xhqjGH1wMz5FaMgrfYhR22sFvqz/index.html',
+  query:'atop_channel_sign_tab', claim:'atop_channel_sign_in'
+ },
+ {
+  key:'card', name:'礼品卡', app:'mygiftcard', signer:'aea58', client:'apple',
+  page:'https://o.jd.com/', query:'personalCenterBuyHolderInfo', claim:'personalCenterReceiveHolderEquity'
+ },
+ {
+  key:'gifts', name:'京东好礼', app:'Bigsale', signer:'7f3ea', client:'apple',
+  page:'https://pro.m.jd.com/mall/active/fvgEmgFdUtWmm1EwDAobGSX5XME/index.html',
+  query:'interact_pre_executor', claim:'interact_executor'
+ }
+];
+const jdBenefitKey = key => JD_BENEFIT_STORE+'.'+key;
+const jdBenefitHasKey = (obj,key) => Object.prototype.hasOwnProperty.call(obj,key);
+const jdBenefitOnlyKeys = (obj,keys) => Object.keys(obj).length===keys.length && keys.every(k=>jdBenefitHasKey(obj,k));
+const jdBenefitCampaignId = v => typeof v==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+const jdBenefitNumericId = v => /^(?:[1-9]\d{0,14})$/.test(String(v));
+const jdBenefitOpaque = (value,max=4096) => typeof value==='string' && value.length>0 && value.length<=max && !/\s/.test(value);
+const jdBenefitStop = text => { throw new JDBenefitStop(text); };
+class JDBenefitStop extends Error {}
+
+function jdBenefitLogin(host){
+ const item=host.read(JS_KEYS.login,null);
+ const pair=jsPair(item?.cookie);
+ return pair?.pin===item?.pin ? pair : null;
+}
+
+function jdBenefitURL(channel,fn,form){
+ if(channel.key==='market')return JD_BENEFIT_API+'/'+fn;
+ if(channel.key==='card')return JD_BENEFIT_API+'/api?functionId='+encodeURIComponent(fn);
+ return JD_BENEFIT_API+'/?'+jsEncode(form);
+}
+
+function jdBenefitScope(channel,role,p,b){
+ if(p.appid!==channel.app || p.client!==channel.client || p.functionId!==channel[role])return false;
+ if(channel.key==='market'){
+  const common=['bizCode','scenario','babelChannel','isJdApp','isWx'];
+  if(b.bizCode!==JD_BENEFIT_MARKET_CODE||b.scenario!=='sign'||b.babelChannel!=='ttt9'||b.isJdApp!=='1'||b.isWx!=='0')return false;
+  return role==='query'
+   ?jdBenefitOnlyKeys(b,[...common,'babelActivityId','source'])&&b.babelActivityId==='01462716'&&b.source==='0'
+   :jdBenefitOpaque(b.signToken,256)&&(jdBenefitOnlyKeys(b,[...common,'signToken'])||
+     jdBenefitOnlyKeys(b,[...common,'signToken','babelActivityId','channelFollowStatus'])&&
+     b.babelActivityId==='01462716'&&b.channelFollowStatus===1);
+ }
+ if(channel.key==='card'){
+  return role==='query'
+   ?jdBenefitOnlyKeys(b,['type'])&&b.type==='2'
+   :jdBenefitOnlyKeys(b,['ruleId','pid','eid'])&&jdBenefitNumericId(b.ruleId)&&jdBenefitNumericId(b.pid)&&jdBenefitOpaque(b.eid);
+ }
+ if(p.channelCode!=='gift'||p.loginType!=='2'||p.sceneCode!==(role==='query'?'sign_floor':'sign'))return false;
+ return role==='query'?jdBenefitOnlyKeys(b,[]):jdBenefitOnlyKeys(b,['assignmentId','itemId','actionType'])&&
+  b.itemId==='1'&&b.actionType===0&&jdBenefitCampaignId(b.assignmentId);
+}
+
+function jdBenefitState(channel,json,day){
+ const d=json?.data;
+ if(channel.key==='market'){
+  const floor=d?.floorData;
+  const info=floor?.items?.length===1&&floor.items[0]?.signTabInfo;
+  if(String(json?.code)!=='0'||json.success!==true||floor?.floorType!=='SIGN_FLOOR'||
+   info?.today!==day||![0,1].includes(info?.signStatus))jdBenefitStop('超市签到日历状态待确认');
+  if(info.signStatus===0&&!jdBenefitOpaque(info.signToken,256))jdBenefitStop('超市签到日历缺少本次签到凭据');
+  return {done:info.signStatus===1,token:info.signToken,channelFollowStatus:info.channelFollowStatus};
+ }
+ if(channel.key==='card'){
+  const info=d?.holderInfo;
+  if(json?.code!=='000000'||d?.type!==2||!Array.isArray(info?.equityInfo)||info.equityInfo.length>100)jdBenefitStop('礼品卡权益状态待确认');
+  if(!/^V\d{1,2}$/.test(info.holdLevel))jdBenefitStop('持卡等级待确认');
+  const grade=Number(info.holdLevel.slice(1));
+  const matches=info.equityInfo.filter(r=>r?.type===1&&/^天天(?:抢|领)\d{1,4}京豆$/.test(r.name)&&
+   Number.isSafeInteger(r.grade)&&r.grade>=1&&r.grade<=grade&&[0,1,3].includes(r.status));
+  const row=matches[0];
+  if(matches.length!==1||!jdBenefitNumericId(row.pid)||!jdBenefitNumericId(row.ruleId))jdBenefitStop('未确认唯一可用的每日京豆权益');
+  return {done:row.status===1||row.status===3,pid:String(row.pid),ruleId:String(row.ruleId),label:row.name};
+ }
+ const taskInfo=d?.result?.taskInfo;
+ if(json?.code!==0||d?.bizCode!==0||taskInfo?.requestStatusCode!==1||
+  !Array.isArray(taskInfo.taskList)||taskInfo.taskList.length>100)jdBenefitStop('京东好礼连签列表待确认');
+ const matches=taskInfo.taskList.filter(r=>r?.assignmentType===5&&r.ext?.extraType==='sign');
+ if(matches.length!==1)jdBenefitStop('未确认唯一的京东好礼连签');
+ const row=matches[0], sign=row.ext.sign;
+ const dates=sign?.signList??[];
+ if(!jdBenefitCampaignId(row.encryptAssignmentId)||sign?.itemId!=='1'||row.assignmentTimesLimit!==1||
+  !Array.isArray(dates)||dates.length>366||dates.some(x=>typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}_\d+(?:\.\d+)?$/.test(x)))jdBenefitStop('京东好礼连签结构已变化');
+ const signedToday=dates.some(x=>x.startsWith(day+'_'));
+ const identity={assignmentId:row.encryptAssignmentId,itemId:sign.itemId};
+ if(signedToday&&sign.status===2&&row.completionFlag===true&&row.completionCnt===1)return {done:true,...identity};
+ if(!signedToday&&sign.status===1&&row.completionFlag===false&&row.completionCnt===0&&row.timeStatus===1&&row.canParticipation===true)
+  return {done:false,...identity};
+ jdBenefitStop('京东好礼今日连签状态待确认');
+}
+
+function jdBenefitReward(channel,json,day,action){
+ const d=json?.data;
+ if(channel.key==='market'){
+  if(String(json?.code)!=='0'||json.success!==true||d?.date!==day||d?.signStatus!==1)jdBenefitStop('超市提交结果待确认');
+  if(!Array.isArray(d.rewards)||d.rewards.length>20)return '';
+  return d.rewards.map(r=>{
+   const amount=String(r?.rewardValue);
+   if(!/^\d{1,6}(?:\.\d{1,4})?$/.test(amount)||!/^\d{1,5}$/.test(String(r.rewardType)))return '';
+   const label=typeof r.rewardDesc==='string'&&/^[\u3400-\u9fff]{1,24}$/.test(r.rewardDesc)?r.rewardDesc:'奖励类型 '+r.rewardType;
+   return label+' '+amount;
+  }).filter(Boolean).join('、');
+ }
+ if(channel.key==='card'){
+  if(json?.code!=='000000'||d?.success!==true)jdBenefitStop('礼品卡领取结果待确认');
+  return action.label||'';
+ }
+ const result=d?.result?.assignmentResult, info=result?.assignmentInfo;
+ if(json?.code!==0||d?.bizCode!==0||result?.subCode!=='0'||info?.encryptAssignmentId!==action.assignmentId||
+  info?.assignmentType!==5||info?.completionCnt!==1||!Array.isArray(info.signList)||
+  !info.signList.some(x=>typeof x==='string'&&x.startsWith(day+'_')))jdBenefitStop('京东好礼提交结果待确认');
+ const beans=result.rewardsInfo?.successRewards?.['3'];
+ if(!Array.isArray(beans)||beans.length>20||beans.some(r=>r?.rewardType!==3||!Number.isSafeInteger(r.quantity)||r.quantity<1||r.quantity>10000))return '';
+ const count=beans.reduce((sum,r)=>sum+r.quantity,0);
+ return count>0?count+' 京豆':'';
+}
+
+function jdBenefitCapture(host,crypto,req,res){
+ if(req?.method!=='POST'||Number(res?.status)!==200||jsHeader(req.headers,'X-Lazing-Signin-Run'))return null;
+ const ref=String(jsHeader(req.headers,'Referer')||'').split('?')[0];
+ const channel=JD_BENEFITS.find(c=>c.page===ref);
+ if(!channel)return null;
+ const [base,query='']=String(req.url||'').split('?');
+ if(query.includes('#')||!base.startsWith(JD_BENEFIT_API+'/'))return null;
+ const form=jsForm(req.body), urlParams=jsForm(query);
+ const p=jsParams(req), role=channel.query===p.functionId?'query':channel.claim===p.functionId?'claim':null;
+ if(!role||jdBenefitURL(channel,p.functionId,urlParams).split('?')[0]!==base)return null;
+ const body=JSON.parse(p.body||'{}');
+ if(!body||Array.isArray(body)||typeof body!=='object'||!jdBenefitScope(channel,role,p,body))return null;
+ const refPage=jsHeader(req.headers,'x-referer-page');
+ if(channel.key!=='card'&&String(refPage).split('?')[0]!==channel.page)return null;
+ const queryKeys=channel.key==='gifts'?['area','clientVersion','client','loginType','t','appid','xAPIClientLanguage','functionId','channelCode','sceneCode']:
+  channel.key==='card'?['functionId']:[];
+ const formKeys=channel.key==='gifts'?['body','h5st','x-api-eid-token']:
+  channel.key==='card'?['cthr','client','clientVersion','t','loginWQBiz','appid','functionId','body','h5st','x-api-eid-token']:
+  ['appid','t','functionId','client','uuid','body','h5st','x-api-eid-token'];
+ const shortCardQuery=channel.key==='card'&&role==='query'&&
+  jdBenefitOnlyKeys(form,formKeys.filter(k=>!['clientVersion','loginWQBiz'].includes(k)));
+ if(!jdBenefitOnlyKeys(urlParams,queryKeys)||(!jdBenefitOnlyKeys(form,formKeys)&&!shortCardQuery)||!jdBenefitOpaque(p['x-api-eid-token']))return null;
+ const json=JSON.parse(res.body), day=jsDay();
+ const state=role==='query'?jdBenefitState(channel,json,day):null;
+ if(role==='claim')jdBenefitReward(channel,json,day,body);
+ const sig=String(p.h5st).split(';');
+ if(sig.length!==10||sig[2]!==channel.signer||sig[5]!=='5.3')return null;
+ const env=crypto.decodeEnvironment(sig[7]);
+ const rawCookie=String(jsHeader(req.headers,'Cookie')||'');
+ const direct=jsPair(rawCookie), shared=jdBenefitLogin(host);
+ const pin=env.pp?.p1;
+ if(!jdBenefitOpaque(pin,256))return null;
+ const pinMatches=value=>pin===value||pin===decodeURIComponent(value);
+ const bound=host.read(JS_KEYS.bound,null)?.pin;
+ if(direct&&!pinMatches(direct.pin)||shared&&!pinMatches(shared.pin)||bound&&!pinMatches(bound))jdBenefitStop('签到页账号与已有京东账号不一致');
+ const pageCookieParts=rawCookie.split(';').map(x=>x.trim()).filter(Boolean);
+ const pagePin=pageCookieParts.filter(x=>x.startsWith('pt_pin='));
+ if(pagePin.length>1||pagePin.length===1&&!pinMatches(pagePin[0].slice(7)))return null;
+ const headers={};
+ for(const key of ['User-Agent','Origin','Content-Type','Accept','x-rp-client','x-referer-page','request-from','x-babel-ihub','scenario','bizcode']){
+  const value=jsHeader(req.headers,key);
+  if(value)headers[key]=value;
+ }
+ if(!headers['User-Agent']||headers.Origin!==channel.page.split('/').slice(0,3).join('/'))return null;
+ headers.Referer=String(jsHeader(req.headers,'Referer'));
+ const old=host.read(jdBenefitKey(channel.key),null);
+ const capturedAt=host.observedAt||Date.now();
+ const profile=old?.pin===pin?old:{pin};
+ const pending=channel.key==='card'?profile.pendingClaim:null;
+ const oldTime=Math.max(Number(profile[role]?.capturedAt||0),role==='claim'?Number(pending?.snapshot?.capturedAt||0):0);
+ if(oldTime>capturedAt)return null;
+ const ready=!!(profile.query&&profile.claim);
+ const equity=profile.query?.equity;
+ const cardClaim=channel.key==='card'&&role==='claim';
+ const matchesEquity=(expected,actual)=>expected?.day===actual?.day&&expected?.pid===actual?.pid&&expected?.ruleId===actual?.ruleId;
+ const claimEquity=cardClaim?{day,pid:body.pid,ruleId:body.ruleId}:null;
+ if(cardClaim&&equity?.day===day&&!matchesEquity(equity,claimEquity))return null;
+ const {h5st,'x-api-eid-token':eidToken,...safeForm}=form;
+ delete safeForm.body;
+ // Rebuild one-time tokens and assignment/benefit IDs from the live query.
+ const savedBody=role==='query'?body:channel.key==='market'
+  ?Object.fromEntries(Object.entries(body).filter(([k])=>k!=='signToken'))
+  :channel.key==='card'?{eid:body.eid}:{};
+ const snapshot={
+  urlParams, form:safeForm, body:savedBody, eidToken, environment:sig[7], headers, capturedAt,
+  cookie:direct?.cookie||'',
+  ...(channel.key==='card'&&state?{equity:{day,pid:state.pid,ruleId:state.ruleId}}:{}),
+  extraCookie:pageCookieParts.filter(x=>!/^pt_(?:pin|key)=/.test(x)).join(';')
+ };
+ const next={...profile};
+ if(cardClaim&&equity?.day!==day){
+  // A successful claim can arrive before the daily equity query. Keep it
+  // separate until the account's exact day, PID and rule ID have been verified.
+  next.pendingClaim={equity:claimEquity,snapshot};
+ }else{
+  next[role]=snapshot;
+  if(channel.key==='card'){
+   if(role==='claim')delete next.pendingClaim;
+   else if(pending){
+    if(matchesEquity(snapshot.equity,pending.equity)&&pending.snapshot.capturedAt>=Number(next.claim?.capturedAt||0))
+     next.claim=pending.snapshot;
+    delete next.pendingClaim;
+   }
+  }
+ }
+ host.write(jdBenefitKey(channel.key),next);
+ return {benefitLabel:channel.name,benefitReady:!ready&&!!(next.query&&next.claim)};
+}
+
 async function jsCapture(host,request,response,parsers,decode){
  if((request?.method!=='POST'&&!(request?.method==='GET'&&/[?&]functionId=bom_doInteractiveAssignment(?:&|$)/.test(String(request.url||''))))||Number(response?.status)!==200||jsHeader(request.headers,'X-Lazing-Signin-Run')==='1'||jsHeader(request.headers,'X-Lazing-Farm-Run')==='1'||jsHeader(request.headers,'X-Lazing-Activity-Run')==='1')return null;
  const url=String(request.url||'');
+ if(/^https:\/\/api\.m\.jd\.com\/(?:atop_channel_sign_(?:tab|in)$|(?:api)?\?(?:[^#]*&)?functionId=(?:personalCenterBuyHolderInfo|personalCenterReceiveHolderEquity|interact_(?:pre_)?executor)(?:&|$))/.test(url)){
+  return jdBenefitCapture(host,{decodeEnvironment:decode},request,response);
+ }
  if(url==='https://api.m.jd.com/')return plCapture(host,request,response,decode);
  const jd=/^https:\/\/api\.m\.jd\.com\/(?:api|client\.action)(?:\?[^#]*)?$/.test(url);
  const finance=/^https:\/\/ms\.jr\.jd\.com\/gw2\/generic\/(?:jrSign\/h5\/m\/(?:queryWeekSignMain|queryCashSignSub|dailyCashSignReceive)|legogw\/h5\/m\/getPageInfoDoubleSignInForH5)(?:\?|$)/.test(url);
  const service=/^https:\/\/api\.m\.jd\.com\/\?(?:[^#]*&)?functionId=checkInTask(?:List|Do)(?:&[^#]*)?$/.test(url);
+ const added=/^https:\/\/api\.m\.jd\.com\/\?(?:[^#]*&)?functionId=(?:bean_deliverySign_(?:home|sign)|common_(?:task_list|do_task)|qryH5BabelFloors)(?:&[^#]*)?$/.test(url);
+ if(added){
+  const params=jsParams(request),body=jbBody(params);
+  if(['outlet','novelty','babyHall','trialDaily'].some(task=>jbScope(task,params,body)))return jbCapture(host,request,response,decode);
+  return null;
+ }
  if(!jd&&!finance&&!service)return null;
  const p=jd||service?jsParams(request):{},f=p.functionId,body=jd||service?JSON.parse(p.body||'{}'):{};
  if(jd&&body.linkId===PL_LINK&&['apTaskList','apStartTaskTime','apDoLimitTimeTask'].includes(f))return plCapture(host,request,response,decode);
@@ -1373,7 +1762,7 @@ async function jsCapture(host,request,response,parsers,decode){
  // These native webviews omit login cookies in the captured H5 request. Use
  // an existing same-account canonical login; signed environments still bind pin.
  const nativeTask=f==='jxzy_active_task_queryTaskList'&&['69ae8eb86a31c802e19f9f8f','6824629a7c46584759d39b78'].includes(body.craftId);
- const scopedNative=jd&&(nativeTask||['jxzy_active_querySign','jxzy_active_drawSign','jxzy_active_queryActive'].includes(f)&&(body.craftId==='69ae8eb86a31c802e19f9f8f'||body.pageId==='2H8G6a7JecjqHH3t1ZWSoJjPtziP')||f==='sh_c_query_task_list'&&p.appid==='hourly-m'&&Object.prototype.hasOwnProperty.call(JC_SCENES,body.scene));
+ const scopedNative=jd&&(jdcPlusQuery(p,body,jsHeader(request.headers,'Referer'))||nativeTask||['jxzy_active_querySign','jxzy_active_drawSign','jxzy_active_queryActive'].includes(f)&&(body.craftId==='69ae8eb86a31c802e19f9f8f'||body.pageId==='2H8G6a7JecjqHH3t1ZWSoJjPtziP')||f==='sh_c_query_task_list'&&p.appid==='hourly-m'&&Object.prototype.hasOwnProperty.call(JC_SCENES,body.scene));
  if(!pair&&scopedNative){
   const login=jsLogin(host.read).login;if(!login)return null;
   pair=jsPair(login.cookie);if(!pair)return null;
@@ -1426,13 +1815,16 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
    const names={...Object.fromEntries(Object.values(JB_CONFIG).map(c=>[c.key,c.label])),[JSM_KEY]:'看病买药签到',[JDI_KEY]:'京东指数','JD_CHECKIN_TEST_ACCOUNT_V1':'京东签到','JXZY_CHECKIN_ACCOUNT_V1':'京喜','JD_JR_CHECKIN_ACCOUNT_V1':'金融','JD_FARM_TASKS_ACCOUNT_V1':'农场','JD_HOME_CHECKIN_ACCOUNT_V1':'家电家居',[JC_KEY]:'领券中心',[JS_KEYS.extra]:'新增签到',[JS_KEYS.login]:'Cookie'};
    const at=typeof $script!=='undefined'&&Number(new Date($script.startTime));
    const r=await jsCapture({read,write,rawRead:k=>$persistentStore.read(k),rawWrite:(v,k)=>$persistentStore.write(v,k),diagnostic:message=>console.log('[签到凭据] '+message),observedAt:Number.isFinite(at)&&at>0&&at<=Date.now()?at:Date.now()},$request,$response,{retail:runRetailCapture,jxzy:runJxCapture,home:runHomeCapture,finance:runFinanceCapture,farm:farmCapture},farmDecodeEnvironment);
-   if(r?.plantStatus){
+   if(r?.benefitLabel){
+    console.log('[京东统一凭据 2026-12-13.1] '+r.benefitLabel+'凭据已更新');
+    if(r.benefitReady)$notification.post('京东签到','凭据已齐全',r.benefitLabel);
+   }else if(r?.plantStatus){
     console.log('[种豆凭据] '+r.plantStatus);
     if(r.plantNotify)$notification.post('种豆得豆','凭据获取',r.plantStatus);
-   }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[签到凭据 2026-11-08.1] 已更新：'+text);
-    for(const task of ['gear','gearAI',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(p?.signing?'已保存':'待获取'));}
+   }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[京东统一凭据 2026-12-13.1] 已更新：'+text);
+    for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall','snacksHall','fashion',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
     if(r.updated.includes(JS_KEYS.login)||r.first)$notification.post('京东签到','凭据已更新',text);}
-  }catch(_){console.log('[签到凭据] 获取未完成，保留原记录');}
+  }catch(_){console.log('[京东统一凭据 2026-12-13.1] 获取未完成，保留原记录');}
   finally{$done({});}
  })();
 }

@@ -759,7 +759,8 @@ function jsCouponCapture(host,req,res,decode){
  jcList(JSON.parse(res.body||'{}'));
  const headers={};for(const k of ['Cookie','User-Agent','Referer','Origin','x-rp-client','wg-sdk-token']){const v=jsHeader(req.headers,k);if(v)headers[k]=v;}
  const pair=jsPair(headers.Cookie),sig=String(p.h5st||'').split(';');
- if(!pair||!headers['User-Agent']||!new RegExp('^https://pro\\.m\\.jd\\.com/mall/active/'+JC_SCENES[b.scene]+'/index\\.html(?:\\?|$)').test(headers.Referer||''))return false;
+ const pages=b.scene==='jinquan3'?[JC_SCENES.jinquan3,JC_PAGE]:[JC_SCENES[b.scene]];
+ if(!pair||!headers['User-Agent']||!pages.some(page=>new RegExp('^https://pro\\.m\\.jd\\.com/mall/active/'+page+'/index\\.html(?:\\?|$)').test(headers.Referer||'')))return false;
  const bound=host.read(JS_KEYS.bound,null)||host.read('QL_BRIDGE_ACCOUNT_V1',null),old=host.read(JC_KEY,null);
  if(bound?.pin&&bound.pin!==pair.pin||old?.pin&&old.pin!==pair.pin)throw Error('领券中心账号不一致');
  if(sig.length!==10||sig[2]!=='35fa0'||sig[5]!=='5.3'||sig[9]!==JC_ENCODING||!p['x-api-eid-token'])return false;
@@ -1815,15 +1816,15 @@ if(typeof $request!=='undefined'&&typeof $persistentStore!=='undefined'){
    const at=typeof $script!=='undefined'&&Number(new Date($script.startTime));
    const r=await jsCapture({read,write,rawRead:k=>$persistentStore.read(k),rawWrite:(v,k)=>$persistentStore.write(v,k),diagnostic:message=>console.log('[签到凭据] '+message),observedAt:Number.isFinite(at)&&at>0&&at<=Date.now()?at:Date.now()},$request,$response,{retail:runRetailCapture,jxzy:runJxCapture,home:runHomeCapture,finance:runFinanceCapture,farm:farmCapture},farmDecodeEnvironment);
    if(r?.benefitLabel){
-    console.log('[签到凭据] '+r.benefitLabel+'凭据已更新');
+    console.log('[京东统一凭据 2026-12-13.1] '+r.benefitLabel+'凭据已更新');
     if(r.benefitReady)$notification.post('京东签到','凭据已齐全',r.benefitLabel);
    }else if(r?.plantStatus){
     console.log('[种豆凭据] '+r.plantStatus);
     if(r.plantNotify)$notification.post('种豆得豆','凭据获取',r.plantStatus);
-   }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[签到凭据 2026-11-08.1] 已更新：'+text);
+   }else if(r?.updated?.length){const text=r.updated.map(k=>names[k]||'凭据').join('、');console.log('[京东统一凭据 2026-12-13.1] 已更新：'+text);
     for(const task of ['gear','gearAI','jingzao','phoneHall','medicalDeviceHall','snacksHall','fashion',...JB_SEPARATE_CONTEXT])if(r.updated.includes(JB_CONFIG[task].key)){const p=read(JB_CONFIG[task].key,null),c=jbConfig(task,p?.templates?.query?.body||p?.templates?.claim?.body);console.log('[签到凭据] '+(c?.label||names[JB_CONFIG[task].key])+'：查询'+(p?.templates?.query?'已保存':'缺少')+'，签到参数'+(p?.templates?.claim?'已保存':JB_SEPARATE_CONTEXT.includes(task)&&task!=='hardware'&&!c?.requireObservedClaim&&p?.templates?.query?'可由查询补齐':'待获取')+'，签名'+(c&&!Object.keys(c.apps).length?'无需':p?.signing?'已保存':'待获取'));}
     if(r.updated.includes(JS_KEYS.login)||r.first)$notification.post('京东签到','凭据已更新',text);}
-  }catch(_){console.log('[签到凭据] 获取未完成，保留原记录');}
+  }catch(_){console.log('[京东统一凭据 2026-12-13.1] 获取未完成，保留原记录');}
   finally{$done({});}
  })();
 }
