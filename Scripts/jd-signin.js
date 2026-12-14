@@ -1,6 +1,6 @@
 // 京东合并签到 2026-11-08.1; fixed check-in scope, local credentials.
 // Fixed signup scope. Activity/gameplay task execution is deliberately absent.
-const JS_VERSION='2026-12-12.4';
+const JS_VERSION='2026-12-14.1';
 const JS_KEYS={login:'JD_SIGNIN_LOGIN_V1',extra:'JD_SIGNIN_EXTRA_ACCOUNT_V1',bound:'JD_SIGNIN_ACCOUNT_V1',last:'JD_SIGNIN_LAST_V1',history:'JD_SIGNIN_HISTORY_V1',lock:'JD_SIGNIN_LOCK_V1',attempts:'JD_SIGNIN_ATTEMPTS_V1'};
 const JS_TASKS=[['daily','普通签到'],['scratch','每日刮卡'],['blindbox','PLUS盲盒'],['jxzy','京喜签到'],['finance','金融签到＋双签'],['home','家电家居'],['index','京东指数签到'],['medical','看病买药签到'],['gameDaily','互动游戏签到'],['gear','装备馆签到'],['gearAI','AI装备馆签到'],['wallet','赚话费签到'],['used','特价二手签到'],['furnishing','家居馆'],['service','京东服务签到'],['campus','京东校园签到'],['housekeeping','家政签到'],['healthKit','互医签到'],['jingzao','京东京造'],['outlet','大牌奥莱'],['novelty','新奇集市（拆盲盒）'],['phoneHall','手机馆'],['medicalDeviceHall','医疗器械馆'],['babyHall','母婴馆'],['snacksHall','零食广场'],['homeEssentials','家庭常备'],['fashion','服饰美妆'],['trialDaily','试用领取'],['market','京东超市'],['card','礼品卡'],['gifts','京东好礼']];
 // Separate daily sign-in observed in HAR475. No medical browsing automation.
@@ -2942,7 +2942,9 @@ function createExtraSignins(host,crypto){
  return {run:task=>{if(task==='medical')return medical();if(JB_CONFIG[task])return batch(task);throw Error('签到项目已移除');}};
 }
 function jsError(e){
- const s=String(e?.message||'');const http=/HTTP (\d{1,3})/.exec(s);if(http)return 'HTTP '+http[1];
+ const s=String(e?.message||'');
+ if(['执行锁已变化','执行锁已过期，请重新手动执行','执行已超时','本项执行超时','本项执行已结束','日期已变化，执行停止','账号已变化，执行停止','本地记录读取失败','本地记录保存失败','缺少京东登录凭据'].includes(s))return s;
+ const http=/HTTP (\d{1,3})/.exec(s);if(http)return 'HTTP '+http[1];
  if(s==='新奇集市接口繁忙（-106），本项停止')return s;
  if(s==='新奇集市接口繁忙（-106），本项停止')return s;
  if(s==='缺少本入口签到提交凭据，请在对应入口手动签到一次')return s;
@@ -3000,14 +3002,32 @@ function jsSummary(results,finished){
  return '本轮确认获得：'+beans+' 京豆\n未完成或待确认：'+([...issues].join('、')||'无');
 }
 const JS_LOGIN_LOST='京东登录 Cookie 丢失或已失效，请重新登录京东并打开签到页刷新凭据。';
+const JS_FINANCE_LOGIN_LOST='京东金融登录凭据失效，请打开金融签到页刷新；仅结束金融签到与双签。';
+const JS_LOCAL_LOGIN_LOST='本项登录凭据失效或与当前京东登录凭据不同，请刷新对应页面；仅结束本项。';
 function jsLoginLost(response){
- const lost=/\bcookie\b\s*(?:[：:]\s*)?(?:(?:已|已被|已經|已经)?\s*(?:丢失|失效|过期|无效|缺失|不存在)|(?:(?:is|has)\s+)?(?:missing|lost|invalid|expired)\b)|\b(?:missing|invalid|expired)\s+cookie\b|(?:登录|登陆)(?:状态|凭据|已)?(?:已)?(?:失效|过期)|(?:请先|请重新|需要重新)(?:登录|登陆)|(?:用户)?未(?:登录|登陆)/i;
- const matches=value=>typeof value==='string'&&value.length<=200&&lost.test(value);
+ // Do not interpret login prompts on successful pages as expired shared Cookie.
+ const explicit=/^(?:(?:京东(?:金融)?|用户|当前用户|您的|当前)?\s*(?:登录|登陆)(?:状态|凭据)?\s*(?:已)?(?:失效|过期|无效)|(?:京东(?:金融)?\s*)?(?:(?:登录|登陆)\s*)?cookie\s*[:：]?\s*(?:(?:已|已经)?\s*(?:丢失|失效|过期|无效|缺失|不存在)(?:或(?:已)?(?:失效|过期|无效))?|(?:(?:is|has)\s+)?(?:missing|lost|invalid|expired))|(?:missing|invalid|expired)\s+cookie|(?:当前用户|用户|您)?\s*未(?:登录|登陆)|not\s+logged\s+in|login\s+(?:expired|required|invalid))\s*(?:[，,。.!！；;]\s*(?:请(?:先|重新)?(?:登录|登陆)(?:京东(?:金融)?|后重试|账号|账户|再试|后再试|后操作)?[。.!！]?)?)?$/i;
+ const matches=v=>typeof v==='string'&&v.length<=200&&explicit.test(v.trim());
+ const fields=['msg','message','errMsg','errorMsg','errorMessage','resultMsg','retMessage','subMsg','error','status'];
+ const authFalse=o=>o?.isLogin===false||o?.isLogin===0||o?.isLogin==='0'||o?.isLogin==='false'||o?.loggedIn===false;
+ const authTrue=o=>o?.isLogin===true||o?.isLogin===1||o?.isLogin==='1'||o?.isLogin==='true'||o?.loggedIn===true;
+ const successful=o=>o?.success===true||authTrue(o)||[0,'0','0000',200,'200'].includes(o?.code)||[0,'0'].includes(o?.resultCode);
+ const failed=o=>o?.success===false||authFalse(o)||[o?.code,o?.resultCode,o?.subCode].some(v=>v!==undefined&&v!==null&&v!==''&&![0,'0','0000',200,'200'].includes(v));
+ const prompt=v=>typeof v==='string'&&/^(?:请先|请重新|需要重新)(?:登录|登陆)(?:京东(?:金融)?|后重试|后再试|后操作)?[。.!！]?$/.test(v.trim());
+ const isAuthMessage=(o,allowPrompt)=>fields.some(k=>matches(o?.[k])||allowPrompt&&prompt(o?.[k]));
  let payload;
- try{payload=JSON.parse(response.body);}catch(_){return matches(response.body);}
- if(typeof payload==='string')return matches(payload);
- return [payload,payload?.data,payload?.result,payload?.rs].some(node=>
-  ['msg','message','errMsg','errorMsg','errorMessage','resultMsg','retMessage','subMsg','error','status'].some(field=>matches(node?.[field])));
+ try{payload=JSON.parse(response.body);}catch(_){return Number(response.status)===401&&matches(response.body);}
+ if(typeof payload==='string')return Number(response.status)===401&&matches(payload);
+ if(!payload||typeof payload!=='object'||Array.isArray(payload))return false;
+ if(authTrue(payload))return false;
+ if(authFalse(payload))return true;
+ if(!successful(payload)&&isAuthMessage(payload,failed(payload)||Number(response.status)===401))return true;
+ for(const node of [payload.data,payload.result,payload.rs]){
+  if(!node||typeof node!=='object'||Array.isArray(node)||authTrue(node))continue;
+  if(authFalse(node)&&(!successful(payload)||failed(node)))return true;
+  if(!successful(node)&&isAuthMessage(node,true)&&(failed(node)||!successful(payload)&&failed(payload)||Number(response.status)===401))return true;
+ }
+ return false;
 }
 function createSignins(host,legacy,crypto){
  const read=host.read,write=host.write;
@@ -3039,9 +3059,15 @@ function createSignins(host,legacy,crypto){
   taskGuard(scope);jsTarget(task,options);
   const r=await host.request(task,{...options,headers:{...options.headers,'X-Lazing-Signin-Run':'1'},'auto-redirect':false,'auto-cookie':false,insecure:false});
   taskGuard(scope);
-  if(jsHeader(options.headers,'Cookie')&&jsLoginLost(r)){
-   scope.stopForLogin();
-   throw Error(JS_LOGIN_LOST);
+  const sent=jsHeader(options.headers,'Cookie');
+  if(sent&&jsLoginLost(r)){
+   const pair=jsPair(sent);
+   const current=task==='finance'?null:jsLogin(read).login;
+   const shared=pair&&current&&pair.pin===current.pin&&pair.cookie===current.cookie;
+   const status=task==='finance'?'finance_login_lost':shared?'login_lost':'credential_lost';
+   const detail=task==='finance'?JS_FINANCE_LOGIN_LOST:shared?JS_LOGIN_LOST:JS_LOCAL_LOGIN_LOST;
+   scope.stopForLogin(status,detail);
+   throw Error(detail);
   }
   return r;
  }
@@ -3089,9 +3115,9 @@ function createSignins(host,legacy,crypto){
    return await new Promise(resolve=>{
     let settled=false;
     const settle=row=>{if(settled)return;settled=true;resolve(row);};
-    scope.stopForLogin=()=>{
+    scope.stopForLogin=(status,detail)=>{
      scope.active=false;
-     settle({task,status:'login_lost',detail:JS_LOGIN_LOST});
+     settle({task,status,detail});
     };
     timer=host.setTimeout(()=>{
      if(settled)return;scope.active=false;scope.cancel();
@@ -3124,7 +3150,7 @@ function createSignins(host,legacy,crypto){
   const startedAt=host.now();leaseError=null;
   lockToken={version:3,id:startedAt+':'+host.random(),startedAt,heartbeatAt:startedAt,expires:startedAt+LEASE_MS,deadline:startedAt+startupDelaySeconds*1000+RUN_LIMIT_MS};
   write(JS_KEYS.lock,lockToken);owned=true;
-  let stopped=false,mayPublish=false;
+  let stopped=false,mayPublish=false,stopReason='',phase='初始化';
   try{
    if(!read(JS_KEYS.bound,null))write(JS_KEYS.bound,{pin});
    heartbeatTimer=host.setTimeout(heartbeat,HEARTBEAT_MS);
@@ -3142,30 +3168,34 @@ function createSignins(host,legacy,crypto){
    }
 
    for(let i=0;i<JS_TASKS.length;i++){
-    guard();const [task,name]=JS_TASKS[i];host.log('第 '+(i+1)+'/'+JS_TASKS.length+' 项：'+name);
+    const [task,name]=JS_TASKS[i];phase='开始 '+name;guard();host.log('第 '+(i+1)+'/'+JS_TASKS.length+' 项：'+name);
+    phase='执行 '+name;
     const row=await runTask(task,name);
+    phase='保存 '+name+' 结果';
     guard();results.push(row);host.log(jsLine(row));
     write(JS_KEYS.last,{version:JS_VERSION,date,finished:false,results,pauses});
-    if(row.timedOut||row.status==='login_lost'){stopped=true;break;}
+    if(row.timedOut||row.status==='login_lost'){stopped=true;stopReason=row.detail;break;}
+    if(row.status==='finance_login_lost'||row.status==='credential_lost')host.log('仅结束本项，继续后续签到');
     // The task limit applies only to this task. Between-task waits retain their setting.
     lockToken={...lockToken,task:'',name:'任务间等待',taskDeadline:null,heartbeatAt:host.now(),expires:Math.min(host.now()+LEASE_MS,lockToken.deadline)};write(JS_KEYS.lock,lockToken);
     guard();
     if(i<JS_TASKS.length-1&&settings.gap>0){
      const seconds=5+Math.floor(host.random()*(settings.gap-5+1));pauses.push(seconds);
-     host.log('等待 '+seconds+' 秒');await host.sleep(seconds*1000);guard();
+     phase=name+' 后等待';
+     host.log('等待 '+seconds+' 秒');
+     for(let left=seconds*1000;left>0;){const step=Math.min(left,HEARTBEAT_MS);await host.sleep(step);guard();left-=step;}
     }
    }
-  }catch(e){stopped=true;host.log(jsError(e));}
+  }catch(e){stopped=true;stopReason=phase+'：'+jsError(e);host.log('本轮停止（'+stopReason+'）');}
   finally{
    if(heartbeatTimer!==null)host.clearTimeout(heartbeatTimer);heartbeatTimer=null;
    mayPublish=owned&&read(JS_KEYS.lock,null)?.id===lockToken.id;
    if(mayPublish&&!host.rawWrite('',JS_KEYS.lock))host.log('执行锁清理失败，停止续期后2分钟内释放');
    owned=false;
   }
-  const loginLost=results[results.length-1]?.status==='login_lost';
   const summary=jsSummary(results,!stopped);
-  const message=loginLost?JS_LOGIN_LOST+'\n'+summary:summary;
-  const report={version:JS_VERSION,date,finished:!stopped,results,pauses,...(settings.automatic?{startupDelaySeconds}:{}),message};
+  const message=stopReason?stopReason+'\n'+summary:summary;
+  const report={version:JS_VERSION,date,finished:!stopped,results,pauses,...(stopReason?{stopReason}:{}),...(settings.automatic?{startupDelaySeconds}:{}),message};
   if(mayPublish){write(JS_KEYS.last,report);const h=read(JS_KEYS.history,[]);write(JS_KEYS.history,(Array.isArray(h)?h:[]).concat(report).slice(-20));}return report;
  }
  return {run};
