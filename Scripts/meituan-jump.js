@@ -1,10 +1,10 @@
 // Observe task links already sent by the Meituan App. No business API replay.
 'use strict';
-const MT_VERSION = '0.5.5';
+const MT_VERSION = '0.5.8';
 const MT_KEY = 'LAZING_MT_JUMP_TASKS_V1';
 const MT_BASE = 'http://example.com/loon-meituan-jump/v1/';
 const MT_TTL = 24 * 60 * 60 * 1000;
-const MT_CLICK_FALLBACK = new Set(['xianyu', 'xianyuPool', 'baiduLite', 'taobaoLite', 'diantao', 'qutoutiao', 'toutiao', 'toutiaoLite']);
+const MT_CLICK_FALLBACK = new Set(['xianyu', 'xianyuPool', 'baiduLite', 'taobaoLite', 'diantao', 'qutoutiao', 'toutiao', 'toutiaoLite', 'youku']);
 const mtDay = time => Math.floor((time + 8 * 60 * 60 * 1000) / MT_TTL);
 const MT_XIANYU_WEB = /^https:\/\/h5\.m\.goofish\.com\/wow\/moyu\/moyu-project\/coin\/pages\/coinCallApp\?/;
 const MT_XIANYU_POOL = {
@@ -77,6 +77,12 @@ const MT_EXTENDED_TASKS = MT_TASKS.concat([
     key: 'toutiaoLite', name: '头条极速版', prefix: '浏览头条极速', playId: '1563',
     route: /^https:\/\/z\.toutiao\.com\/[a-zA-Z0-9_-]+\?/,
     native: {route: /^snssdk35:\/\/daoliang\.independent\?/},
+  },
+]);
+const MT_ALL_TASKS = MT_EXTENDED_TASKS.concat([
+  {
+    key: 'youku', name: '优酷', prefix: '浏览优酷', playId: '1775',
+    route: /^https:\/\/o\.youku\.com\/m\/[a-zA-Z0-9_-]+\?/,
   },
 ]);
 // A character substitution in lx_dict telemetry; structural JSON is retained.
@@ -171,7 +177,7 @@ function mtObserve(body, old, now) {
       if (Array.isArray(value)) { value.forEach(x => walk(x, depth + 1, eventTime, sourceType)); return; }
       const title = typeof value.title === 'string' ? value.title : '';
       const task = title.startsWith(MT_XIANYU_POOL.prefix) ? MT_XIANYU_POOL :
-        MT_EXTENDED_TASKS.find(x => title.startsWith(x.prefix));
+        MT_ALL_TASKS.find(x => title.startsWith(x.prefix));
       const detail = value.task_detail;
       if (task && detail && typeof detail === 'object' && !Array.isArray(detail)) {
         const source = detail.task_url;
@@ -226,7 +232,7 @@ function mtObserve(body, old, now) {
   result.changed = Array.from(changed);
   return result;
 }
-function mtPlan(record, now, tasks = MT_EXTENDED_TASKS) {
+function mtPlan(record, now, tasks = MT_ALL_TASKS) {
   const plan = {schema: 'lazing-meituan-jump-plan-v1', count: 0, message: '', summary: ''};
   const missing = [], ready = [], fallback = [];
   tasks.forEach(task => {
@@ -276,7 +282,7 @@ function mtBridge(request, argument, record, now) {
     connected: '', proof: '', code: '', message: '', count: 0, antManor: '', antForest: '',
     taobaoFarm: '', alipayFarm: '', etao: '', cmcc: '', weibo: '', xianyu: '', xianyuPool: '',
     alipayMember: '', alipayGold: '', baiduLite: '', taobaoLite: '', diantao: '', mtContent: '', mtPig: '', mtOrchard: '',
-    qutoutiao: '', toutiao: '', toutiaoLite: ''}, value))}});
+    qutoutiao: '', toutiao: '', toutiaoLite: '', youku: ''}, value))}});
   if (!/^[a-f0-9]{64}$/.test(key || '') || !/^[a-f0-9]{64}$/.test(proof || '')) return reply({code: 'NOT_PAIRED', message: '请使用同一套插件和快捷指令'});
   if (!request || request.method !== 'GET' || ![MT_BASE + 'probe', MT_BASE + 'tasks'].includes(request.url)) return reply({code: 'BAD_REQUEST', message: '本机入口不匹配'});
   if (Object.keys(request.headers || {}).some(k => /^(origin|referer)$/i.test(k))) return reply({code: 'BROWSER_DENIED', message: '请通过配套快捷指令读取'});
@@ -284,13 +290,14 @@ function mtBridge(request, argument, record, now) {
   if (mtHeader(request.headers, 'X-Lazing-Export-Key') !== key) return reply({code: 'PAIRING_FAILED', message: '插件与快捷指令未配对，请导入同一套文件'});
   // Count only the branches present in each Shortcut version.
   const client = mtHeader(request.headers, 'X-Lazing-Jump-Plan');
-  const tasks = client === 'extended-v5' ? MT_EXTENDED_TASKS :
+  const tasks = client === 'extended-v6' ? MT_ALL_TASKS :
+    client === 'extended-v5' ? MT_EXTENDED_TASKS :
     client === 'extended-v4' ? MT_EXTENDED_TASKS.filter(t => t !== MT_XIANYU_POOL) :
     client === 'extended-v3' ? MT_TASKS : ['extended-v1','extended-v2'].includes(client) ? MT_TASKS.filter(t => !t.playId || t.channel) : MT_TASKS.slice(0,7);
   const plan = mtPlan(record, now, tasks);
   return reply(Object.assign(plan, {code: plan.count ? 'READY' : 'NO_TASKS'}));
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = {MT_MAP, MT_TASKS, MT_EXTENDED_TASKS, MT_KEY, MT_BASE, MT_TTL,
+if (typeof module !== 'undefined' && module.exports) module.exports = {MT_MAP, MT_TASKS, MT_EXTENDED_TASKS, MT_ALL_TASKS, MT_KEY, MT_BASE, MT_TTL,
   mtDecode, mtObserve, mtPlan, mtBridge, mtValidLink, mtLinkParams, mtTaskParams};
 if (typeof $done === 'function') {
   const now = Date.now();
@@ -312,10 +319,10 @@ if (typeof $done === 'function') {
       const found = mtObserve($request.body, prior, now);
       if (found.record && JSON.stringify(prior) !== JSON.stringify(found.record)) $persistentStore.write(JSON.stringify(found.record), MT_KEY);
       if (found.changed.length || found.accountChanged) {
-        const names = found.changed.map(k => MT_EXTENDED_TASKS.find(t => t.key === k).name);
+        const names = found.changed.map(k => MT_ALL_TASKS.find(t => t.key === k).name);
         const p = mtPlan(found.record, now);
-        console.log('[美团任务] 已记录 ' + p.count + '/' + MT_EXTENDED_TASKS.length + ' 项：' + names.join('、'));
-        $notification.post('美团任务链接', '已记录 ' + p.count + '/' + MT_EXTENDED_TASKS.length + ' 项', [names.join('、'), p.fallbackSummary].filter(Boolean).join('。') || '账号已切换，请重新打开任务列表');
+        console.log('[美团任务] 已记录 ' + p.count + '/' + MT_ALL_TASKS.length + ' 项：' + names.join('、'));
+        $notification.post('美团任务链接', '已记录 ' + p.count + '/' + MT_ALL_TASKS.length + ' 项', [names.join('、'), p.fallbackSummary].filter(Boolean).join('。') || '账号已切换，请重新打开任务列表');
       }
       if (found.invalid) console.log('[美团任务] ' + found.invalid + ' 条地址未通过检查，已跳过');
     } catch (_) { console.log('[美团任务] 本次记录未完成，原请求继续'); }
