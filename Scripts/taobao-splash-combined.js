@@ -6,7 +6,7 @@
   const own = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k);
   const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
   const cdn = /^https?:\/\/((?:gw|heic|img|video|cloudvideo)\.alicdn\.com)(?::(?:80|443))?(\/[^?#\s\\]+\.(?:png|jpe?g|webp|heic|avif|mp4|m3u8|webm))(?=[?#]|$)/i;
-  const gateway = /^https:\/\/(?:acs\.m\.taobao\.com|guide-acs\.m\.taobao\.com|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh|splash\.awesome\.get)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i;
+  const gateway = /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh|splash\.awesome\.get)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i;
   const orange = /^https?:\/\/(?:orange-dc\.m\.taobao\.com(?::(?:80|443))?\/api\/config(?:[/?#]|$)|dorangesource\.alicdn\.com(?::(?:80|443))?\/)/i;
 
   function pathOf(url) {
@@ -63,8 +63,8 @@
     const url = String($request.url || "");
     const mode = $argument;
     if (mode === "dedicated") {
-      const main = /^https:\/\/(?:acs\.m\.taobao\.com|guide-acs\.m\.taobao\.com|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/.test(url);
-      const legacy = !main && /^https:\/\/(?:acs\.m\.taobao\.com|guide-acs\.m\.taobao\.com)(?::443)?\/(?:gw|h5)\/mtop\.etao\.noah\.query\/\d+(?:\.\d+)*\/?\?[^#]*(?:[=&"%,])tao_splash(?:[&"%,]|$)/.test(url);
+      const main = /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/.test(url);
+      const legacy = !main && /^https:\/\/(?:(?:acs|guide-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?)(?::443)?\/(?:gw|h5)\/mtop\.etao\.noah\.query\/\d+(?:\.\d+)*\/?\?[^#]*(?:[=&"%,])tao_splash(?:[&"%,]|$)/.test(url);
       if (main || legacy) {
         result.response = { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, body: "{}" };
         report("专用接口", main ? "已拦截开屏广告请求" : "已拦截旧版 tao_splash 请求");
