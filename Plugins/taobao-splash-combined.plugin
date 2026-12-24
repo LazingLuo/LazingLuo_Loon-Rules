@@ -1,6 +1,6 @@
 #!name = 淘宝开屏多路径过滤
 #!icon = https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/icons/taobao.png
-#!desc = 专用开屏接口、首页开屏条目、Orange 冷热启动开关及已识别素材，命中分类通知。增加阿里网关协议回退及开屏响应压缩兼容处理。
+#!desc = 改写淘宝首页开屏条目并通知，保留阿里网关协议兼容。专用开屏接口放行以便抓包。
 #!loon_version = 3.5.1(983)
 #!date = 2026-12-24
 
@@ -24,15 +24,11 @@ AND,((DEST-PORT,443),(PROTOCOL,TCP),(NOT,((PROTOCOL,HTTPS))),(OR,((IP-CIDR,59.82
 
 [Rewrite]
 ^https?:\/\/(?:amdc\.(?:m|wapa)\.taobao\.com|\d{1,3}(?:\.\d{1,3}){3})(?::(?:80|443))?\/amdc\/mobileDispatch\?(?:[^&#]*&)*appkey=21380790(?:&|$) reject
-^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh|splash\.awesome\.get)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-replace Accept-Encoding gzip
-^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh|splash\.awesome\.get)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-del available-dictionary Available-Dictionary x-zstd X-Zstd
+^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-replace Accept-Encoding gzip
+^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-del available-dictionary Available-Dictionary x-zstd X-Zstd
 
 [Script]
-request if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/ then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "dedicated") with tag="淘宝专用开屏接口", timeout=5
-request if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?)(?::443)?\/(?:gw|h5)\/mtop\.etao\.noah\.query\/\d+(?:\.\d+)*\/?\?[^#]*(?:[=&"%,])tao_splash(?:[&"%,]|$)/ then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "dedicated") with tag="淘宝旧开屏接口", timeout=5
-response if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh|splash\.awesome\.get)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "home") with tag="淘宝首页开屏", requires_body=true, timeout=10
-response if ${url} ~= /^https?:\/\/(?:orange-dc\.m\.taobao\.com(?::(?:80|443))?\/api\/config(?:[/?#]|$)|dorangesource\.alicdn\.com(?::(?:80|443))?\/)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "orange") with tag="淘宝开屏 Orange", requires_body=true, timeout=10
-request if ${url} ~= /^https?:\/\/(?:gw|heic|img|video|cloudvideo)\.alicdn\.com(?::(?:80|443))?\/[^?#]+\.(?:png|jpe?g|webp|heic|avif|mp4|m3u8|webm)(?:\?|$)/i then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "asset") with tag="淘宝已识别开屏素材", timeout=5
+response if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "home") with tag="淘宝首页开屏", requires_body=true, timeout=10
 
 [MITM]
-hostname = acs.m.taobao.com, guide-acs.m.taobao.com, trade-acs.m.taobao.com, acs.m.taobao.com.gds.alibabadns.com, guide-acs.m.taobao.com.gds.alibabadns.com, trade-acs.m.taobao.com.gds.alibabadns.com, amdc.m.taobao.com, amdc.wapa.taobao.com, h5api.m.taobao.com, acs.m.tmall.com, orange-dc.m.taobao.com, dorangesource.alicdn.com, gw.alicdn.com, heic.alicdn.com, img.alicdn.com, video.alicdn.com, cloudvideo.alicdn.com
+hostname = acs.m.taobao.com, guide-acs.m.taobao.com, trade-acs.m.taobao.com, acs.m.taobao.com.gds.alibabadns.com, guide-acs.m.taobao.com.gds.alibabadns.com, trade-acs.m.taobao.com.gds.alibabadns.com, amdc.m.taobao.com, amdc.wapa.taobao.com, h5api.m.taobao.com, acs.m.tmall.com
