@@ -1,12 +1,12 @@
 // 闲鱼 7.29.11 开屏净化。只处理已识别的开屏主响应和异步响应。
-// 2026-11-20.1。关闭插件停止后续改写；已写入 App 的配置由后续原始响应更新。
+// 2026-12-26.1。关闭插件停止后续改写；已写入 App 的配置由后续原始响应更新。
 (function () {
   var result = {}, messages = [];
   var hasOwn = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
   var isObject = function (v) { return v !== null && typeof v === "object" && !Array.isArray(v); };
   try {
     if (typeof $request === "undefined" || typeof $response === "undefined") return $done({});
-    var route = /^https:\/\/acs\.(?:m\.goofish|wapa\.goofish|m\.taobao)\.com\/gw\/(mtop\.taobao\.idlecommerce\.splash\.(?:async\.)?ads)\/(2\.0|1\.0)\/?(?:\?|$)/i.exec($request.url || "");
+    var route = /^https:\/\/acs\.(?:m\.goofish\.com|wapa\.goofish\.com|m\.taobao\.com(?:\.gds\.alibabadns\.com)?)(?::443)?\/gw\/(mtop\.taobao\.idlecommerce\.splash\.(?:async\.)?ads)\/(2\.0|1\.0)\/?(?:\?|$)/i.exec($request.url || "");
     if (!route) return $done({});
     var api = route[1].toLowerCase(), main = api === "mtop.taobao.idlecommerce.splash.ads";
     if (route[2] !== (main ? "2.0" : "1.0")) return $done({});
@@ -70,10 +70,6 @@
     }
     if (messages.length) result.body = JSON.stringify(obj);
     console.log("[闲鱼开屏] " + (messages.length ? messages.join("；") : "本次保持原样") + "；" + api);
-    try {
-      $notification.post("闲鱼开屏", main ? "开屏配置接口" : "开屏异步接口",
-        messages.length ? messages.join("；") : "本次没有需要修改的内容");
-    } catch (_) { console.log("[闲鱼开屏] 通知发送失败"); }
   } catch (_) { console.log("[闲鱼开屏] 解析失败，原样放行"); }
   $done(result);
 })();
