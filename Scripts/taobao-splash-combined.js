@@ -1,6 +1,9 @@
 (() => {
   const result = {};
   const key = "LAZING_TAOBAO_SPLASH_ASSET_PATHS_V1";
+  const dedicatedKey = "LAZING_TAOBAO_SPLASH_DEDICATED_ASSETS_V1";
+  const dedicatedGateway = /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i;
+  const mediaUrl = /^https?:\/\/(?:[a-z0-9-]+\.)+alicdn\.com\/[^?#\s<>"\\]+\.(?:png|jpe?g|gif|webp|heic|avif|mp4|m3u8|webm|mov)(?=[_./?#]|$)/i;
   const week = 7 * 86400000;
   const now = Date.now();
   const own = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k);
@@ -45,6 +48,62 @@
     }
   }
 
+  function collectDedicatedUrls(value) {
+    const urls = new Set();
+    let visited = 0, decoded = 0;
+    function walk(v, depth) {
+      if (++visited > 20000 || depth > 32 || urls.size >= 50) return;
+      if (typeof v === "string") {
+        const text = v.trim();
+        if (/^[\[{"].*/.test(text) && (decoded += text.length) <= 4 * 1024 * 1024) {
+          try { walk(JSON.parse(text), depth + 1); } catch (_) {}
+        } else {
+          const candidate = text.startsWith("//") ? "https:" + text : text;
+          if (candidate.length <= 4096 && mediaUrl.test(candidate) && !/[\x00-\x20<>"\\]/.test(candidate)) {
+            urls.add(candidate.split("#", 1)[0]);
+          }
+        }
+      } else if (v && typeof v === "object") {
+        for (const child of Object.values(v)) {
+          if (visited >= 20000 || urls.size >= 50) break;
+          walk(child, depth + 1);
+        }
+      }
+    }
+    walk(value, 0);
+    return [...urls];
+  }
+
+  function filterDedicated() {
+    result.body = "{}";
+    const headers = {};
+    for (const [name, value] of Object.entries($response.headers || {})) {
+      if (!/^(?:content-length|content-encoding|content-md5|digest|etag|transfer-encoding|cache-control|expires)$/i.test(name)) {
+        headers[name] = value;
+      }
+    }
+    headers["Cache-Control"] = "no-store";
+    result.headers = headers;
+
+    const raw = $response.body;
+    if (typeof raw !== "string" || raw.length > 4 * 1024 * 1024) return;
+    const parsed = readBody(raw);
+    result.body = parsed.prefix + "{}" + parsed.suffix;
+    const urls = collectDedicatedUrls(parsed.value);
+    if (!urls.length) {
+      console.log("[淘宝开屏] 专用接口已返回空结果，本次未找到素材地址");
+      return;
+    }
+    const saved = $persistentStore.write(JSON.stringify({
+      savedAt: new Date(now).toISOString(), urls
+    }, null, 2), dedicatedKey);
+    if (saved === true) {
+      report("专用接口", "已保存 " + urls.length + " 条素材地址，可在 Loon 字典中查看");
+    } else {
+      console.log("[淘宝开屏] 专用接口素材地址写入失败");
+    }
+  }
+
   function flag(value, enabled) {
     if (value === true || value === false) return enabled;
     if (value === "true" || value === "false") return String(enabled);
@@ -62,6 +121,10 @@
     if (typeof $request === "undefined" || typeof $argument === "undefined") return;
     const url = String($request.url || "");
     const mode = $argument;
+    if (mode === "dedicated-save") {
+      if (dedicatedGateway.test(url) && typeof $response !== "undefined") filterDedicated();
+      return;
+    }
     if (mode === "dedicated") {
       const main = /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/.test(url);
       const legacy = !main && /^https:\/\/(?:(?:acs|guide-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?)(?::443)?\/(?:gw|h5)\/mtop\.etao\.noah\.query\/\d+(?:\.\d+)*\/?\?[^#]*(?:[=&"%,])tao_splash(?:[&"%,]|$)/.test(url);

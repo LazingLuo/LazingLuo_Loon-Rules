@@ -1,8 +1,8 @@
 #!name = 淘宝开屏多路径过滤
 #!icon = https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/icons/taobao.png
-#!desc = 改写淘宝首页开屏条目并通知，保留阿里网关协议兼容。专用开屏接口放行以便抓包。
+#!desc = 改写淘宝首页开屏条目并通知，保留阿里网关协议兼容。专用开屏响应保存素材地址后返回空结果。
 #!loon_version = 3.5.1(983)
-#!date = 2026-12-24
+#!date = 2026-12-28
 
 # 参考杏九 Taobao.plugin 的协议兼容思路，仅用于淘宝开屏处理。
 # 保留可识别的 HTTPS，限制阿里网关 QUIC 和未识别为 HTTPS 的 443 连接。
@@ -27,8 +27,12 @@ AND,((DEST-PORT,443),(PROTOCOL,TCP),(NOT,((PROTOCOL,HTTPS))),(OR,((IP-CIDR,59.82
 ^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-replace Accept-Encoding gzip
 ^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-del available-dictionary Available-Dictionary x-zstd X-Zstd
 
+^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-replace Accept-Encoding gzip
+^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$) header-del available-dictionary Available-Dictionary x-zstd X-Zstd
+
 [Script]
-response if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261224-1", "home") with tag="淘宝首页开屏", requires_body=true, timeout=10
+response if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261228-1", "dedicated-save") with tag="淘宝专用开屏", requires_body=true, timeout=10
+response if ${url} ~= /^https:\/\/(?:(?:acs|guide-acs|trade-acs)\.m\.taobao\.com(?:\.gds\.alibabadns\.com)?|h5api\.m\.taobao\.com|acs\.m\.tmall\.com)(?::443)?\/(?:gw|h5)\/mtop\.taobao\.wireless\.home\.(?:newface\.(?:awesome|stream)\.(?:get|newget)|awesome\.(?:get|update|recommend|homepage\.recommend)|refresh)(?:\/\d+(?:\.\d+)*)?\/?(?:\?|$)/i && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/taobao-splash-combined.js?v=20261228-1", "home") with tag="淘宝首页开屏", requires_body=true, timeout=10
 
 [MITM]
 hostname = acs.m.taobao.com, guide-acs.m.taobao.com, trade-acs.m.taobao.com, acs.m.taobao.com.gds.alibabadns.com, guide-acs.m.taobao.com.gds.alibabadns.com, trade-acs.m.taobao.com.gds.alibabadns.com, amdc.m.taobao.com, amdc.wapa.taobao.com, h5api.m.taobao.com, acs.m.tmall.com
