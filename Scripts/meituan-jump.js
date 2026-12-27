@@ -1,6 +1,6 @@
 // Observe task links already sent by the Meituan App. No business API replay.
 'use strict';
-const MT_VERSION = '0.5.9';
+const MT_VERSION = '0.5.10';
 const MT_KEY = 'LAZING_MT_JUMP_TASKS_V1';
 const MT_BASE = 'http://example.com/loon-meituan-jump/v1/';
 const MT_TTL = 24 * 60 * 60 * 1000;
@@ -165,6 +165,8 @@ function mtObserve(body, old, now) {
   const changed = new Set();
   envelopes.forEach(envelope => {
     if (!envelope || typeof envelope !== 'object') return;
+    // Dianping also reports here, but its UID belongs to a different app.
+    if (envelope.appnm != null && envelope.appnm !== 'group') return;
     const account = String(envelope.uid || '');
     if (!account || account === '0' || account.length > 128) return;
     let events;
@@ -331,11 +333,15 @@ if (typeof $done === 'function') {
       const prior = read();
       const found = mtObserve($request.body, prior, now);
       if (found.record && JSON.stringify(prior) !== JSON.stringify(found.record)) $persistentStore.write(JSON.stringify(found.record), MT_KEY);
-      if (found.changed.length || found.accountChanged) {
+      if (found.accountChanged) console.log('[美团任务] 美团账号已切换，已清理上一个账号的链接');
+      if (found.changed.length) {
         const names = found.changed.map(k => MT_ALL_TASKS.find(t => t.key === k).name);
         const p = mtPlan(found.record, now);
         console.log('[美团任务] 已记录 ' + p.count + '/' + MT_ALL_TASKS.length + ' 项：' + names.join('、'));
-        $notification.post('美团任务链接', '已记录 ' + p.count + '/' + MT_ALL_TASKS.length + ' 项', [names.join('、'), p.fallbackSummary].filter(Boolean).join('。') || '账号已切换，请重新打开任务列表');
+        if (p.count > 0) {
+          $notification.post('美团任务链接', '已记录 ' + p.count + '/' + MT_ALL_TASKS.length + ' 项',
+            [names.join('、'), p.fallbackSummary].filter(Boolean).join('。'));
+        }
       }
       if (found.invalid) console.log('[美团任务] ' + found.invalid + ' 条地址未通过检查，已跳过');
     } catch (_) { console.log('[美团任务] 本次记录未完成，原请求继续'); }
