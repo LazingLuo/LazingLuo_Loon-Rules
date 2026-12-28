@@ -1,6 +1,6 @@
 #!name = 闲鱼开屏净化（测试版）
-#!desc = 精确处理闲鱼开屏主接口和异步接口，清理实时、缓存广告及第三方开屏广告位，延长热启动间隔。限制网关 QUIC 与非 HTTPS 的 443 连接，便于按域名和开屏 URL 匹配。
-#!date = 2026-12-26
+#!desc = 精确处理闲鱼开屏主接口和异步接口，清理实时、缓存广告及第三方开屏广告位，延长热启动间隔。仅对指定网关域名限制 QUIC 与非 HTTPS 的 443 连接，便于按域名和开屏 URL 匹配。
+#!date = 2026-12-28
 #!icon = https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/icons/xianyu.png
 
 # 闲鱼与阿里共用网关。按协议限制连接，正常 HTTPS 继续匹配开屏 URL。
@@ -13,8 +13,6 @@ AND,((DOMAIN,acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
 AND,((DOMAIN,acs.m.taobao.com),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT
 AND,((DOMAIN,acs.m.taobao.com.gds.alibabadns.com),(PROTOCOL,QUIC)),REJECT
 AND,((DOMAIN,acs.m.taobao.com.gds.alibabadns.com),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT
-AND,((PROTOCOL,QUIC),(OR,((IP-CIDR,59.82.0.0/16,no-resolve),(IP-CIDR,203.119.0.0/16,no-resolve),(IP-CIDR,106.11.0.0/16,no-resolve),(IP-CIDR,140.205.0.0/16,no-resolve)))),REJECT
-AND,((DEST-PORT,443),(PROTOCOL,TCP),(NOT,((PROTOCOL,HTTPS))),(OR,((IP-CIDR,59.82.0.0/16,no-resolve),(IP-CIDR,203.119.0.0/16,no-resolve),(IP-CIDR,106.11.0.0/16,no-resolve),(IP-CIDR,140.205.0.0/16,no-resolve)))),REJECT
 
 [Script]
 http-response ^https:\/\/acs\.(?:m\.goofish\.com|wapa\.goofish\.com|m\.taobao\.com(?:\.gds\.alibabadns\.com)?)(?::443)?\/gw\/mtop\.taobao\.idlecommerce\.splash\.(ads\/2\.0|async\.ads\/1\.0)\/?(\?|$) script-path=https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/refs/heads/main/Scripts/idle-splash.js?v=20261226-1,requires-body=true,timeout=10,tag=闲鱼开屏净化,enable=true
