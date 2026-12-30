@@ -1,10 +1,10 @@
 // Observe task links already sent by the Meituan App. No business API replay.
 'use strict';
-const MT_VERSION = '0.5.10';
+const MT_VERSION = '0.5.11';
 const MT_KEY = 'LAZING_MT_JUMP_TASKS_V1';
 const MT_BASE = 'http://example.com/loon-meituan-jump/v1/';
 const MT_TTL = 24 * 60 * 60 * 1000;
-const MT_CLICK_FALLBACK = new Set(['xianyu', 'xianyuPool', 'baiduLite', 'taobaoLite', 'diantao', 'qutoutiao', 'toutiao', 'toutiaoLite', 'youku', 'dianping']);
+const MT_CLICK_FALLBACK = new Set(['xianyu', 'xianyuPool', 'baiduLite', 'taobaoLite', 'diantao', 'qutoutiao', 'toutiao', 'toutiaoLite', 'youku', 'dianping', 'zhihu']);
 const mtDay = time => Math.floor((time + 8 * 60 * 60 * 1000) / MT_TTL);
 const MT_XIANYU_WEB = /^https:\/\/h5\.m\.goofish\.com\/wow\/moyu\/moyu-project\/coin\/pages\/coinCallApp\?/;
 const MT_XIANYU_POOL = {
@@ -79,7 +79,7 @@ const MT_EXTENDED_TASKS = MT_TASKS.concat([
     native: {route: /^snssdk35:\/\/daoliang\.independent\?/},
   },
 ]);
-const MT_ALL_TASKS = MT_EXTENDED_TASKS.concat([
+const MT_V7_TASKS = MT_EXTENDED_TASKS.concat([
   {
     key: 'youku', name: '优酷', prefix: '浏览优酷', playId: '1775',
     route: /^https:\/\/o\.youku\.com\/m\/[a-zA-Z0-9_-]+\?/,
@@ -89,6 +89,10 @@ const MT_ALL_TASKS = MT_EXTENDED_TASKS.concat([
     route: /^dianping:\/\/picassobox\?/,
   },
 ]);
+const MT_ALL_TASKS = MT_V7_TASKS.concat([{
+  key: 'zhihu', name: '知乎', prefix: '浏览知乎', playId: '2232',
+  route: /^https:\/\/www\.zhihu\.com\/crowdtest\/rewards\?/,
+}]);
 // A character substitution in lx_dict telemetry; structural JSON is retained.
 // Complete ASCII letter/digit mapping recovered from independent field names,
 // UUIDs, timestamps, URL escapes and native trace labels in the supplied HARs.
@@ -138,6 +142,8 @@ function mtNewLink(task, url) {
     return params?.playId === task.playId && typeof params.taskCode === 'string' &&
       params.taskCode.length > 0 && params.taskCode.length <= 512;
   }
+  if (task.key === 'zhihu' && (params?.from !== 'meituan' ||
+      params.type !== 'exchange_complete' || params.zh_hide_nav_bar !== 'true')) return false;
   if (task.channel) {
     return !!params?.taskCode && !!params.userToken &&
       params.playId === task.playId && params.channel === task.channel;
@@ -268,7 +274,12 @@ function mtPlan(record, now, tasks = MT_ALL_TASKS) {
     const list = usable(saved) && (!tracked || saved.source === 'list') ? saved : null;
     const item = list || (usable(jump) ? jump : (usable(saved) ? saved : null));
     if (item) {
-      plan[task.key] = item.url;
+      if (task.key === 'zhihu') {
+        plan.zhihuWeb = item.url;
+        plan.zhihu = 'zhihu://hybrid?zh_url=' + encodeURIComponent(item.url);
+      } else {
+        plan[task.key] = item.url;
+      }
       plan.count += 1;
       ready.push(task.name);
       if (tracked && !list) fallback.push(task.name);
@@ -296,7 +307,7 @@ function mtBridge(request, argument, record, now) {
     connected: '', proof: '', code: '', message: '', count: 0, antManor: '', antForest: '',
     taobaoFarm: '', alipayFarm: '', etao: '', cmcc: '', weibo: '', xianyu: '', xianyuPool: '',
     alipayMember: '', alipayGold: '', baiduLite: '', taobaoLite: '', diantao: '', mtContent: '', mtPig: '', mtOrchard: '',
-    qutoutiao: '', toutiao: '', toutiaoLite: '', youku: '', dianping: ''}, value))}});
+    qutoutiao: '', toutiao: '', toutiaoLite: '', youku: '', dianping: '', zhihu: '', zhihuWeb: ''}, value))}});
   if (!/^[a-f0-9]{64}$/.test(key || '') || !/^[a-f0-9]{64}$/.test(proof || '')) return reply({code: 'NOT_PAIRED', message: '请使用同一套插件和快捷指令'});
   if (!request || request.method !== 'GET' || ![MT_BASE + 'probe', MT_BASE + 'tasks'].includes(request.url)) return reply({code: 'BAD_REQUEST', message: '本机入口不匹配'});
   if (Object.keys(request.headers || {}).some(k => /^(origin|referer)$/i.test(k))) return reply({code: 'BROWSER_DENIED', message: '请通过配套快捷指令读取'});
@@ -304,8 +315,9 @@ function mtBridge(request, argument, record, now) {
   if (mtHeader(request.headers, 'X-Lazing-Export-Key') !== key) return reply({code: 'PAIRING_FAILED', message: '插件与快捷指令未配对，请导入同一套文件'});
   // Count only the branches present in each Shortcut version.
   const client = mtHeader(request.headers, 'X-Lazing-Jump-Plan');
-  const tasks = client === 'extended-v7' ? MT_ALL_TASKS :
-    client === 'extended-v6' ? MT_ALL_TASKS.filter(task => task.key !== 'dianping') :
+  const tasks = client === 'extended-v8' ? MT_ALL_TASKS :
+    client === 'extended-v7' ? MT_V7_TASKS :
+    client === 'extended-v6' ? MT_V7_TASKS.filter(task => task.key !== 'dianping') :
     client === 'extended-v5' ? MT_EXTENDED_TASKS :
     client === 'extended-v4' ? MT_EXTENDED_TASKS.filter(t => t !== MT_XIANYU_POOL) :
     client === 'extended-v3' ? MT_TASKS : ['extended-v1','extended-v2'].includes(client) ? MT_TASKS.filter(t => !t.playId || t.channel) : MT_TASKS.slice(0,7);
