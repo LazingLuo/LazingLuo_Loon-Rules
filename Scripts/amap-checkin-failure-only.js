@@ -55,17 +55,33 @@ async function waitRandomDelay() {
     if (delaySeconds > 0) await $.wait(delaySeconds * 1000);
 }
 
+const activityKey = 'GD_DAILY_SIGN_ACTIVITY_V1';
+const defaultActivity = {actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS'};
+const gateway = 'https://m5-zb.amap.com/ws/car-place/';
+
+function validActivity(activity) {
+    return [activity?.actID, activity?.playID].every(id =>
+        typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
+}
+
+function captureActivity() {
+    const response = $.toObj($response.body);
+    const data = response?.data;
+    const daily = data?.playMap?.dailySign;
+    if (String(response?.code) !== '1' || !validActivity(daily) ||
+        daily.actID !== data.actID || !Array.isArray(daily.signList)) return;
+    const ids = $.toStr({actID: daily.actID, playID: daily.playID});
+    if (getEnv(activityKey) !== ids && !$.setdata(ids, activityKey)) {
+        pushMsg('签到活动信息保存失败，请重新进入打车福利中心');
+    }
+}
+
 async function main() {
     intRSA(), intCryptoJS();
-    const list = [
-        // 上游自 2026-01-03 起停用微信/支付宝小程序签到；旧活动 ID 不再启用。
-        {"name": "APP端", "node": "Amap", "channel": "amap", "actID": "5DRBxfzndQq", "playID": "5DRBxfFiaXN"}
-    ];
-    for (const index of list) {
-        if (await checkIn(index)) {
-            await signIn(index)
-        }
-    }
+    const saved = $.toObj(getEnv(activityKey) || '{}');
+    const {actID, playID} = validActivity(saved) ? saved : defaultActivity;
+    const activity = {name: 'APP端', node: 'amap', channel: 'amap', actID, playID};
+    if (await checkIn(activity)) await signIn(activity);
 }
 
 function getQuery(l) {
@@ -114,15 +130,17 @@ function getReq(l) {
 //查询
 async function checkIn(list) {
     list.addbody = {"playTypes": "dailySign", "playIDs": list.playID};
-    list.url = 'https://m5.amap.com/ws/car-place/show?'
+    list.url = gateway + 'show?';
     const {code, data, message} = await httpRequest(getReq(list)) || {};
     if (code == '1') {
-        if (!data?.actID) {
-            pushMsg(`${list.name}->查询:请到福利中心查看活动是否存在(若存在请联系脚本作者更新)`);
+        const dailySign = data?.playMap?.dailySign;
+        if (data?.actID !== list.actID || dailySign?.playID !== list.playID ||
+            (dailySign.actID != null && dailySign.actID !== list.actID)) {
+            pushMsg('签到活动未匹配，请开启抓取凭据后重新进入高德打车福利中心');
             return false;
         }
-        const today = $.time('MM月dd日')
-        const dailySign = data.playMap?.dailySign;
+        const date = /^\d{4}-(\d{2})-(\d{2})$/.exec(dailySign.currentDate || '');
+        const today = date ? `${date[1]}月${date[2]}日` : $.time('MM月dd日');
         const entries = Array.isArray(dailySign?.signList)
             ? dailySign.signList.filter(entry => entry?.date === today)
             : [];
@@ -148,13 +166,14 @@ async function checkIn(list) {
 //签到
 async function signIn(list) {
     list.addbody = {playID: list.playID, signTerm: $.signTerm, signType: "1", signDay: $.signDay, div: ""};
-    list.url = 'https://m5.amap.com/ws/alice/activity/daily_sign/do_sign?';
-    const {code, message} = await httpRequest(getReq(list)) || {};
-    if (String(code) === '1') {
+    list.url = gateway + 'activity/daily_sign/do_sign?';
+    const {code, data, message} = await httpRequest(getReq(list)) || {};
+    if (String(code) === '1' && String(data?.signResult) === '1') {
         $.log(`${list.name}->签到成功`);
         return;
     }
-    pushMsg(`${list.name}->签到: ${message || '签到未确认成功'}`);
+    pushMsg(String(code) === '1' ? '签到结果待确认，请查看福利中心' :
+        `${list.name}->签到: ${message || '签到未确认成功'}`);
 }
 
 function getToken() {
@@ -187,6 +206,10 @@ function getToken() {
 
 !(async () => {
     if(typeof $request !== `undefined`){
+        if (/^https:\/\/m5(?:-zb)?\.amap\.com\/ws\/car-place\/show\/?(?:\?|$)/.test($request.url)) {
+            captureActivity();
+            return;
+        }
         getToken();
         return;
     }
