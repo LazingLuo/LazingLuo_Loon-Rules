@@ -79,11 +79,11 @@ function captureActivity() {
 }
 
 async function main() {
-    $.log('[高德签到] 20261231-3 查询 m5，提交 m5-zb');
+    $.log('[高德签到] 20261231-4 查询 m5，提交 m5-zb');
     intRSA(), intCryptoJS();
     const saved = $.toObj(getEnv(activityKey) || '{}');
     const {actID, playID} = validActivity(saved) ? saved : defaultActivity;
-    const activity = {name: 'APP端', node: 'amap', channel: 'amap', actID, playID};
+    const activity = {name: 'APP端', node: 'Amap', channel: 'amap', actID, playID};
     if (await checkIn(activity)) await signIn(activity);
 }
 
