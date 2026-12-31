@@ -114,7 +114,6 @@
 
   function report(category, message) {
     console.log("[淘宝开屏] " + category + "：" + message);
-    try { $notification.post("淘宝开屏", category, message); } catch (_) {}
   }
 
   try {
