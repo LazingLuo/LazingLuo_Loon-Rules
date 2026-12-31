@@ -57,6 +57,7 @@ async function waitRandomDelay() {
 
 const activityKey = 'GD_DAILY_SIGN_ACTIVITY_V1';
 const defaultActivity = {actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS'};
+const diagnosticHints = /no activity matched|activity not found|session expired|invalid session|login required|access denied|too many requests|invalid signature|invalid parameter|captcha|验证失败|安全验证|滑块验证|验证码|访问受限|请求频繁|稍后再试|登录失效|登录过期|未登录|重新登录|活动不存在|活动已结束|签名错误|参数错误|系统繁忙/gi;
 const queryEndpoint = 'https://m5.amap.com/ws/car-place/show?';
 const signEndpoint = 'https://m5-zb.amap.com/ws/car-place/activity/daily_sign/do_sign?';
 
@@ -78,7 +79,7 @@ function captureActivity() {
 }
 
 async function main() {
-    $.log('[高德签到] 20261231-2 查询 m5，提交 m5-zb');
+    $.log('[高德签到] 20261231-3 查询 m5，提交 m5-zb');
     intRSA(), intCryptoJS();
     const saved = $.toObj(getEnv(activityKey) || '{}');
     const {actID, playID} = validActivity(saved) ? saved : defaultActivity;
@@ -161,7 +162,8 @@ async function checkIn(list) {
         }
         pushMsg(`${list.name}->查询: 今日签到状态待确认`);
     } else {
-        pushMsg(`${list.name}->查询: ${message || '签到状态查询失败'}`);
+        const hint = String(code) === '202' ? '业务码 202，请查看脱敏正文' : message;
+        pushMsg(`${list.name}->查询: ${hint || '签到状态查询失败'}`);
     }
     return false;
 }
@@ -234,6 +236,38 @@ function getToken() {
 //
 function pushMsg(msg){msg=msg.trimStart().trimEnd(),$.messages.push(msg),$.log(msg)};
 
+// 只在查询返回 202 时记录 JSON 结构，未知字段的非空值默认隐藏。
+function redactQueryResponse(value, field = '', depth = 0) {
+    const hidden = '[已脱敏]';
+    if (value == null || value === '') return value;
+    if (depth > 24) return hidden;
+    if (Array.isArray(value)) {
+        return value.map(item => redactQueryResponse(item, field, depth + 1));
+    }
+    if (typeof value === 'object') {
+        const safe = Object.create(null);
+        let maskedKeys = 0;
+        for (const key of Object.keys(value)) {
+            const name = /^[a-zA-Z_][a-zA-Z_.-]{0,39}\d{0,3}$/.test(key)
+                ? key : '[脱敏字段' + (++maskedKeys) + ']';
+            safe[name] = redactQueryResponse(value[key], key, depth + 1);
+        }
+        return safe;
+    }
+    if (typeof value === 'boolean') return value;
+    if (/^(?:code|errorCode|status|resultCode|errno|subCode|message|msg|result)$/i.test(field)
+        && /^-?\d{1,6}$/.test(String(value))) return value;
+    if (/^(?:timestamp|serverTime)$/i.test(field) && /^(?:\d{10}|\d{13})$/.test(String(value))) return value;
+    if (/^version$/i.test(field) && /^\d{1,3}(?:\.\d{1,3}){0,3}$/.test(String(value))) return value;
+    if (/^(?:message|msg|error|errorMessage|errorMsg|reason|desc|description|detail|subMsg)$/i.test(field)
+        && typeof value === 'string') {
+        // 保留已知错误说明，避免自由文本回显账号或验证链接。
+        const hints = value.match(diagnosticHints);
+        return hints ? hints.join('、') : hidden;
+    }
+    return hidden;
+}
+
 // 仅输出短业务码和已知提示词，避免记录请求参数、账号或验证链接。
 function summarizeResponse(body) {
     if (body == null || body === '') return '空响应';
@@ -256,7 +290,7 @@ function summarizeResponse(body) {
     } catch (_) {
         details.push(/^</.test(text) ? '网页或标记文本' : '普通文本');
     }
-    const hints = message.match(/no activity matched|activity not found|session expired|invalid session|login required|access denied|too many requests|invalid signature|invalid parameter|captcha|验证失败|安全验证|滑块验证|验证码|访问受限|请求频繁|稍后再试|登录失效|登录过期|未登录|重新登录|活动不存在|活动已结束|签名错误|参数错误|系统繁忙/gi);
+    const hints = message.match(diagnosticHints);
     details.push(hints ? [...new Set(hints)].slice(0, 4).join('、') : '未识别到常见错误提示');
     return details.join('，');
 }
@@ -277,6 +311,12 @@ async function httpRequest(options) {
             const status = Number(response?.statusCode ?? response?.status);
             const stage = options.url.startsWith(queryEndpoint) ? '查询 m5' : '提交 m5-zb';
             const payload = status === 200 ? $.toObj(response.body) : null;
+            if (options.url.startsWith(queryEndpoint) && (status === 202 || String(payload?.code) === '202')) {
+                const data = payload || $.toObj(response.body);
+                if (data && typeof data === 'object') {
+                    $.log('[高德签到] 查询 202 脱敏正文 ' + JSON.stringify(redactQueryResponse(data)));
+                }
+            }
             if (status === 202 || (status === 200 && String(payload?.code) !== '1')) {
                 $.log('[高德签到] ' + stage + ' HTTP ' + status + '，' + summarizeResponse(response.body));
             }
