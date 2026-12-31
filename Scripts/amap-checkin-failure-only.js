@@ -78,6 +78,7 @@ function captureActivity() {
 }
 
 async function main() {
+    $.log('[高德签到] 20261231-2 查询 m5，提交 m5-zb');
     intRSA(), intCryptoJS();
     const saved = $.toObj(getEnv(activityKey) || '{}');
     const {actID, playID} = validActivity(saved) ? saved : defaultActivity;
@@ -234,7 +235,7 @@ function getToken() {
 function pushMsg(msg){msg=msg.trimStart().trimEnd(),$.messages.push(msg),$.log(msg)};
 
 // 仅输出短业务码和已知提示词，避免记录请求参数、账号或验证链接。
-function summarize202(body) {
+function summarizeResponse(body) {
     if (body == null || body === '') return '空响应';
     if (typeof body !== 'string') return '非文本响应';
     const text = body.trim();
@@ -244,8 +245,12 @@ function summarize202(body) {
     try {
         const data = JSON.parse(text);
         details.push('JSON');
-        const code = data?.code ?? data?.errorCode ?? data?.status;
-        if (/^-?\d{1,6}$/.test(String(code))) details.push('业务码 ' + code);
+        for (const field of ['code', 'errorCode', 'status', 'message', 'msg']) {
+            const value = data?.[field];
+            if (['number', 'string'].includes(typeof value) && /^-?\d{1,6}$/.test(String(value))) {
+                details.push(field + '=' + value);
+            }
+        }
         message = [data?.message, data?.msg, data?.error, data?.errorMessage, data?.data?.message]
             .filter(value => typeof value === 'string').join(' ');
     } catch (_) {
@@ -270,14 +275,15 @@ async function httpRequest(options) {
         $.post(options, (error, response) => {
             if (error) return finish({message: '网络请求失败，签到状态待确认'});
             const status = Number(response?.statusCode ?? response?.status);
-            if (status === 202) {
-                const stage = options.url.startsWith(queryEndpoint) ? '查询 m5' : '提交 m5-zb';
-                $.log('[高德签到] ' + stage + ' HTTP 202，' + summarize202(response.body));
+            const stage = options.url.startsWith(queryEndpoint) ? '查询 m5' : '提交 m5-zb';
+            const payload = status === 200 ? $.toObj(response.body) : null;
+            if (status === 202 || (status === 200 && String(payload?.code) !== '1')) {
+                $.log('[高德签到] ' + stage + ' HTTP ' + status + '，' + summarizeResponse(response.body));
             }
             if (status !== 200) {
                 return finish({message: status ? `HTTP ${status}` : '响应状态不明'});
             }
-            finish($.toObj(response.body) || {message: '响应无法解析，签到状态待确认'});
+            finish(payload || {message: '响应无法解析，签到状态待确认'});
         });
     });
 }
