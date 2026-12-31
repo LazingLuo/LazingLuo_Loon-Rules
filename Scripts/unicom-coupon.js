@@ -40,7 +40,7 @@
         })
     })
     for(let i=0;i<50&&active();i++){
-      if(i)await wait(200)
+      if(i)await wait(500)
       if(!active())break
       const result=await post('new_convert/prizeList','')
       const tabs=result.data?.datails?.tabItems
