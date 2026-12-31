@@ -39,8 +39,8 @@
           try{resolve(JSON.parse(text))}catch(e){reject(e)}
         })
     })
-    for(let i=0;i<10&&active();i++){
-      if(i)await wait(3000)
+    for(let i=0;i<50&&active();i++){
+      if(i)await wait(200)
       if(!active())break
       const result=await post('new_convert/prizeList','')
       const tabs=result.data?.datails?.tabItems
