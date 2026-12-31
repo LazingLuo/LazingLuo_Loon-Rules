@@ -1,0 +1,12 @@
+#!name = 联通10元话费抵扣券
+#!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/ChinaUnicom.png
+#!desc = 北京时间10点和18点各最多兑换一次，消耗10元话费红包。请在每场前30分钟内打开抢兑页，使用最后访问的账号。仅限北京时间设备。请勿同时手动兑换。
+#!loon_version = 3.5.1(983)
+[Argument]
+enabled = switch,true,tag=定时兑换10元券,desc=开启时自动记录本机抢兑页登录状态并在每场最多提交一次
+[Script]
+response if ${url} ~= /^https:\/\/act\.10010\.com\/SigninApp\/new_convert\/prizeList(?:\?|$)/ && ${request.method} == "POST" && ${response.status} == 200 then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/unicom-coupon.js", "capture") with tag="联通抢兑页登录状态", requires_body=true, timeout=10, enable=${enabled}
+cron 0 10 * * * then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/unicom-coupon.js", "10") with tag="联通10点兑换", timeout=90, enable=${enabled}
+cron 0 18 * * * then script("https://raw.githubusercontent.com/LazingLuo/LazingLuo_Loon-Rules/main/Scripts/unicom-coupon.js", "18") with tag="联通18点兑换", timeout=90, enable=${enabled}
+[Mitm]
+hostname = act.10010.com
