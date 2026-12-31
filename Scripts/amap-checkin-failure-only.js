@@ -57,7 +57,8 @@ async function waitRandomDelay() {
 
 const activityKey = 'GD_DAILY_SIGN_ACTIVITY_V1';
 const defaultActivity = {actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS'};
-const gateway = 'https://m5-zb.amap.com/ws/car-place/';
+const queryEndpoint = 'https://m5.amap.com/ws/car-place/show?';
+const signEndpoint = 'https://m5-zb.amap.com/ws/car-place/activity/daily_sign/do_sign?';
 
 function validActivity(activity) {
     return [activity?.actID, activity?.playID].every(id =>
@@ -130,7 +131,7 @@ function getReq(l) {
 //查询
 async function checkIn(list) {
     list.addbody = {"playTypes": "dailySign", "playIDs": list.playID};
-    list.url = gateway + 'show?';
+    list.url = queryEndpoint;
     const {code, data, message} = await httpRequest(getReq(list)) || {};
     if (code == '1') {
         const dailySign = data?.playMap?.dailySign;
@@ -166,7 +167,7 @@ async function checkIn(list) {
 //签到
 async function signIn(list) {
     list.addbody = {playID: list.playID, signTerm: $.signTerm, signType: "1", signDay: $.signDay, div: ""};
-    list.url = gateway + 'activity/daily_sign/do_sign?';
+    list.url = signEndpoint;
     const {code, data, message} = await httpRequest(getReq(list)) || {};
     if (String(code) === '1' && String(data?.signResult) === '1') {
         $.log(`${list.name}->签到成功`);
@@ -232,6 +233,29 @@ function getToken() {
 //
 function pushMsg(msg){msg=msg.trimStart().trimEnd(),$.messages.push(msg),$.log(msg)};
 
+// 仅输出短业务码和已知提示词，避免记录请求参数、账号或验证链接。
+function summarize202(body) {
+    if (body == null || body === '') return '空响应';
+    if (typeof body !== 'string') return '非文本响应';
+    const text = body.trim();
+    if (!text) return '空响应';
+    const details = [text.length + ' 字符'];
+    let message = text.slice(0, 16384);
+    try {
+        const data = JSON.parse(text);
+        details.push('JSON');
+        const code = data?.code ?? data?.errorCode ?? data?.status;
+        if (/^-?\d{1,6}$/.test(String(code))) details.push('业务码 ' + code);
+        message = [data?.message, data?.msg, data?.error, data?.errorMessage, data?.data?.message]
+            .filter(value => typeof value === 'string').join(' ');
+    } catch (_) {
+        details.push(/^</.test(text) ? '网页或标记文本' : '普通文本');
+    }
+    const hints = message.match(/no activity matched|activity not found|session expired|invalid session|login required|access denied|too many requests|invalid signature|invalid parameter|captcha|验证失败|安全验证|滑块验证|验证码|访问受限|请求频繁|稍后再试|登录失效|登录过期|未登录|重新登录|活动不存在|活动已结束|签名错误|参数错误|系统繁忙/gi);
+    details.push(hints ? [...new Set(hints)].slice(0, 4).join('、') : '未识别到常见错误提示');
+    return details.join('，');
+}
+
 //二次封装
 async function httpRequest(options) {
     return new Promise(resolve => {
@@ -246,6 +270,10 @@ async function httpRequest(options) {
         $.post(options, (error, response) => {
             if (error) return finish({message: '网络请求失败，签到状态待确认'});
             const status = Number(response?.statusCode ?? response?.status);
+            if (status === 202) {
+                const stage = options.url.startsWith(queryEndpoint) ? '查询 m5' : '提交 m5-zb';
+                $.log('[高德签到] ' + stage + ' HTTP 202，' + summarize202(response.body));
+            }
             if (status !== 200) {
                 return finish({message: status ? `HTTP ${status}` : '响应状态不明'});
             }
